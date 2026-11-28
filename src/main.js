@@ -625,6 +625,7 @@ function lerpView(a, b, t) {
 }
 
 let last = 0, acc = 0, prev = null, seenTeleport = -1, seenShift = 0;
+let botRun = null;   // ?test=bot: the stage bot's run being played back ({ run, n: steps so far })
 
 /** The screen's safe-area insets (CSS px), read from an element padded by them. */
 const safeProbe = document.createElement('div');
@@ -707,6 +708,11 @@ function frame(now) {
   let steps = 0;
   while (acc >= DT && steps < 8) {
     prev = snapshot();
+    if (botRun && game.screen === 'playing') {
+      // (an input every 7 steps: gas * 3 + lean, as tools/stage-bot.mjs has it)
+      const a = Number(botRun.run[Math.floor(botRun.n++ / 7)] ?? 0), gas = Math.floor(a / 3), lean = a % 3;
+      Object.assign(game.keys, { up: gas === 1, down: gas === 2, left: lean === 1, right: lean === 2 });
+    }
     game.step();
     if (game.shiftCount !== seenShift) {
       // Endless Mode scrolled the world left, or a looping track jumped back a repeat; move the
@@ -779,6 +785,7 @@ function fit() {
  * Test hook for automated screenshots, e.g. ?test=play&stage=5&frames=400&touch=1
  *   test   = title | modes | classicSelect | stats | options | garage | help | practice | trials | sandboxSetup
  *            | play | classic | trial | endless | sandbox | paused | gameover
+ *            | bot (a Stages run of `stage` driven by the stage bot's run, tests/fixtures/stage-runs.json)
  *            (trial: a Time Trial of `stage`, 9 for All Nine; classic: Classic from `stage`)
  *   stage  = stage index for play (0-8), frames = steps to simulate with the gas held
  *   retro  = 1 for 2006 Mode (play, classic, trial, custom), tricks = 0 for Classic with tricks off
@@ -805,6 +812,19 @@ function applyTestParams() {
   if (screens[test]) {
     game.showMenu(screens[test]);
     for (let i = 0; i < 300; i++) game.step();
+    return;
+  }
+  if (test === 'bot') {
+    // The stage bot's run (tools/stage-bot.mjs) played back as a Stages run, at the game's own pace.
+    const stage = Number(q.get('stage')) || 0;
+    game.practiceDamage = true; game.trialRetro = false; game.trialTricks = true; game.ghostOn = false;
+    game.showMenu('title');
+    fetch('tests/fixtures/stage-runs.json').then((r) => r.json()).then((f) => {
+      const run = f.runs[stage + 1];
+      if (!run) return;
+      game.startTrial(stage);
+      botRun = { run, n: 0 };
+    }).catch(() => {});
     return;
   }
   if (test === 'endless') {

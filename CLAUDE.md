@@ -50,7 +50,7 @@ npm dependencies. Keep it that way unless there's a strong reason to change.
 - `src/critters.js` (no DOM): Sandbox's birds and tumbleweeds (`game.critters`, own physics and own
   random numbers; they read the truck and never change it; they collide with the ground as wheels do,
   `Critters.move` with `world.collide`; they go out of sight behind and come in out of sight ahead;
-  your missiles home in on birds, `flying`, and blasts knock both; a wreck's loose pieces hit them too) and its clouds (`cloudsNear`: a hash of
+  your missiles home in on birds, `flying`, and blasts knock both; birds keep `reach` px over the highest ground near them, out of reach of a truck with a wheel down; all come in at once round the view on the first step; a wreck's loose pieces hit them too) and its clouds (`cloudsNear`: a hash of
   the sky, fixed in cloud space, the world less `game.shiftTotal`). Counts are Sandbox settings. Also `skyAt`: the sky darkening into space with height
   above the stage's start, real colours at real heights (`Renderer.space` draws it, with stars, in
   every mode but 2006 Mode, with the moon, in its real phase: `moonPhase`, `moonShadow`). The same `game.height` (metres above the start) drives
@@ -108,6 +108,12 @@ npm dependencies. Keep it that way unless there's a strong reason to change.
   edges of a tile are ground). `closed: true` lays a loop (the editor's Shape tool, `drawLoop`); `fillRuns` fills ground straight out from each surface's ground side (up/down from tiles whose collision spans left to right, sideways from ones spanning top to bottom: `spansOf`; through dirt and art), then any stretch of sky that ground closes in on every side;
   `look: false` leaves the look pass for later (`lookPath`). The look pass (`lookAround`, `solveLook`) works from the tile sheet, not the stages: tiles side by side in a set on the sheet join perfectly (`sheetJoin`, costed 0 by `join`; the sets are marked up by hand in `tools/sheet-sets.html` and kept in `src/tile-sets.js`), each piece's partner is the art joined to it on the sheet on its ground side (`partners`), placed the same way round; inside corners (ground facing a cell from two sides) take general-purpose art (`generic`: no piece's partner) or the art that best meets the pieces there, and a partner only when it fits both pieces or, at a cost, joins the sheet on another side too. The sheet is 10 tiles wide. Rules by hand come first (`artChoices`): `tools/match-review.html` marks the art for a situation (what's beside a cell, `situation`, the same turned any way) good, bad or better, kept in the browser (`funkytruck.tileRules`, which the editor uses at once) and saved into `src/tile-rules.js`. Tested in `tests/autotile.test.mjs`.
 - `tools/map.html`: draws whole tracks as maps (serve the repo, open `/tools/map.html?stages=9,10,11`).
+- `tools/stage-bot.mjs`: the stage bot, a search (Go-Explore style) that finishes each of the nine
+  stages with damage on: it copies the whole game (`cloneGame`; the game is deterministic), drives
+  on from the best state found for each cell (place, speed, turn) with random or player-like
+  inputs, and replays what it finds as a real Stages run. Runs (an input every 7 steps) are kept in
+  `tests/fixtures/stage-runs.json`, replayed by `tests/stage-bot.test.mjs`; rerun the tool if the
+  truck's physics or the stages change. `?test=bot&stage=N` plays one back in the game.
 - `tests/bot.mjs`: a simulated driver (backs up for run-ups when it stalls) for checking that
   generated courses can be driven. Endless never climbs more than `MAX_RISE` tiles within
   `RISE_SPAN` columns, and a column climbing steeper than `MAX_CLIMB` (58°, the most that can be

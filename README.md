@@ -184,11 +184,11 @@ gold. Rival Cars, Enemy Cars and Autopilot have a little (i) button beside them 
 | Air Jumps | jump again in mid-air |
 | Rival Cars | 0 to 8 trucks going your way, to race (they can't be wrecked) |
 | Enemy Cars | 0 to 8 trucks coming at you, to dodge or take out with missiles, rams and stomps (your missiles go for an enemy car first, then a rival car, and a bird only with neither ahead in range) |
-| Birds | None, A Few, Lots, Flocks: they fly across the sky, over the hills; knock them out of it, or shoot them down (missiles home in on them; a hit one squawks, once for a missile however many it gets; a wrecked truck's loose wheels and body knock them down too). They never slow you down |
+| Birds | None, A Few, Lots, Flocks: they fly across the sky, over the hills, high enough that a truck with a wheel on the ground can't reach them (it takes a bit of air); knock them out of it, or shoot them down (missiles home in on them; a hit one squawks, once for a missile however many it gets; a wrecked truck's loose wheels and body knock them down too). They never slow you down |
 | Tumbleweeds | None, A Few, Lots, Loads: a little smaller than a tyre, sitting on the ground, rolling down slopes and coming to rest in piles; light and airy: hit one and it's pushed along (with a rustle), land on one and it squirts out and up, and a blast throws it a long way; in the air they float down and soon stop spinning; a missile that meets one blows up on it (missiles never aim for them) |
 | Autopilot | Off; Land Level (tilts the truck in the air to land on its wheels); Cruise (that, and holds the gas); Drive Itself (drives as the rival cars do: leans to keep its nose down on climbs, backs up for a run-up when it's stuck, turns itself back over). Whatever you press takes over that much of it |
 | Slow Motion | Off, Half, Quarter |
-| Hitboxes | show what the physics sees: the ground's collision lines (orange where they scrape the cab), the wheels and the cab's roof probe (all that touches the ground), the circles trucks bump each other with (when there are other cars), and a wreck's pieces. The wheels and probe are really points (the dots) kept off the dashed line, the ground pushed out by 21.5 px; on smooth ground that's the same as a 21.5 px circle, but at a corner the original game joins the pushed-out lines short, so a wheel settles into a V and cuts into a peak a little |
+| Hitboxes | show what the physics sees: the ground's collision lines (orange where they scrape the cab), the wheels and the cab's roof probe (all that touches the ground), the circles trucks bump each other with (when there are other cars), and a wreck's pieces. With birds or tumbleweeds about, their hitboxes too: magenta and dashed, what the truck hits them with (and the truck's own circles for that), yellow where they touch the ground. The wheels and probe are really points (the dots) kept off the dashed line, the ground pushed out by 21.5 px; on smooth ground that's the same as a 21.5 px circle, but at a corner the original game joins the pushed-out lines short, so a wheel settles into a V and cuts into a peak a little |
 
 Boost, jumps and missiles never run out, and there's no damage. On a stage, the enemy cars are
 spread out along it, and the finish line still ends the run, with your time (the clock runs from
@@ -279,6 +279,12 @@ where they go: `node tests/phone-check.mjs /tmp/shots`.
 For screenshots of a particular state, the page accepts test parameters, for example
 `?test=play&stage=5&frames=600&touch=1` or `?test=garage&look=3,1,2,0` (body, tyre, wheel, paint) (add `&retro=1` for 2006 Mode or `&damage=0`; `?test=classic&stage=3&tricks=0&retro=1` for Classic), or `?test=endless&seed=3&frames=600` for Endless Mode. See `applyTestParams` in `src/main.js`. Nothing is
 saved to storage while a test parameter is set.
+
+The stage bot, `node tools/stage-bot.mjs [stage ...]`, finds a run that finishes each of the nine
+stages with damage on: the game is deterministic, so it copies the whole game and searches the
+inputs, keeping the best way it's found to each place it reaches. Its runs are kept in
+`tests/fixtures/stage-runs.json` and replayed by the tests; `?test=bot&stage=4` (stages from 0)
+plays one back on screen as a Stages run.
 
 ## Code layout
 
