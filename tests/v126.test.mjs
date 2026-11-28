@@ -110,3 +110,31 @@ test('Sandbox: Rival Cars, Enemy Cars and Autopilot have notes on what they do',
   g.infoSandbox('gravity');
   assert.equal(g.sandboxInfo, null, 'only settings with a note');
 });
+
+test('changing the camera with a run paused shows at once, the truck staying where it is on screen', () => {
+  const g = new Game(data, { store: memoryStore() });
+  g.startPractice(0);
+  g.keys.up = true;
+  for (let i = 0; i < 300; i++) g.step();
+  g.togglePause();
+  g.openPauseOptions(); g.screen = 'pauseCamera';
+  const onScreen = () => { const [x, y] = g.focus; return [(x - g.camX) / g.zoom, (y - g.camY) / g.zoom]; };
+  const was = onScreen(), z0 = g.zoom;
+  g.cycleViewWidth();
+  assert.notEqual(g.zoom, z0, 'zoomed at once');
+  assert.ok(Math.abs(g.zoom - g.baseZoom) < 1e-9 || g.dynamicCamera, 'to the new view width');
+  const now = onScreen();
+  assert.ok(Math.abs(now[0] - was[0]) < 1e-6 && Math.abs(now[1] - was[1]) < 1e-6, 'truck stays put on screen');
+  // switching the dynamic camera off shows the plain view width
+  if (g.dynamicCamera) g.toggle('dynamicCamera');
+  assert.equal(g.zoom, g.baseZoom);
+  // ...and nothing about the run moved
+  const T = g.truck.T.join();
+  g.toggle('dynamicCamera'); g.cycleViewWidth();
+  assert.equal(g.truck.T.join(), T);
+  // driving, it changes nothing at once: the camera eases there as before
+  g.screen = 'paused'; g.togglePause();
+  assert.equal(g.screen, 'playing');
+  const z1 = g.zoom; g.cycleViewWidth();
+  assert.equal(g.zoom, z1);
+});

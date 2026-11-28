@@ -136,7 +136,9 @@ test('tumbleweeds are drawn and collide at the tyres\' scale, a little smaller t
 
 test('a pile of tumbleweeds comes to rest (no rolling or jiggling), and wakes when hit', () => {
   for (const course of [0, 1, 3]) {
-    const g = new Game(data);
+    // (seeded: Endless's course is random, and on some a pile sat on a slope it can't rest on)
+    let seed = 5;
+    const g = new Game(data, { random: () => ((seed = (seed * 16807) % 2147483647) / 2147483647) });
     g.sandbox.birds = 0; g.sandbox.weeds = 0; g.sandbox.course = course;
     g.startSandbox();
     const C = g.critters, t = g.truck.T, r = CRITTERS.weedRadius;
@@ -237,4 +239,46 @@ test('the sky darkens into space with height (real colours at real heights)', ()
   assert.equal(skyAt(10).stars, 0); assert.equal(skyAt(100).stars, 1);
   assert.equal(skyAt(5).clouds, 1); assert.equal(skyAt(25).clouds, 0);
   assert.equal(skyAt(0).clouds, 0, 'no clouds seen from the ground'); assert.equal(skyAt(0.1).clouds, 0);
+});
+
+test('birds and tumbleweeds are there from the start, in sight too, not all just off screen', () => {
+  let seed = 9;
+  const g = new Game(data, { random: () => ((seed = (seed * 16807) % 2147483647) / 2147483647) });
+  g.sandbox.birds = 2; g.sandbox.weeds = 2;   // (Lots, Lots)
+  g.startSandbox();
+  g.step();
+  const C = g.critters, z = g.zoom, hw = g.viewW * z / 2, hh = g.viewH * z / 2, cx = g.camX + hw, cy = g.camY + hh;
+  const seen = (o) => Math.abs(o.x - cx) < hw && Math.abs(o.y - cy) < hh;
+  assert.ok(C.birds.length >= 12, `${C.birds.length} birds`);
+  assert.ok(C.weeds.length >= 5, `${C.weeds.length} tumbleweeds`);
+  assert.ok(C.birds.some(seen), 'a bird in sight');
+  assert.ok(C.weeds.some(seen), 'a tumbleweed in sight');
+  const t = g.truck.T;
+  for (const o of [...C.birds, ...C.weeds]) assert.ok(Math.hypot(o.x - t[0], o.y - t[1]) > 150, 'none on the truck');
+});
+
+test('birds stay out of reach of a truck with a wheel on the ground: it takes some air to hit one', () => {
+  for (const course of [0, 1, 4]) {
+    let seed = 13 + course;
+    const g = new Game(data, { random: () => ((seed = (seed * 16807) % 2147483647) / 2147483647) });
+    g.sandbox.birds = 3; g.sandbox.weeds = 0; g.sandbox.course = course;   // (Flocks)
+    g.startSandbox();
+    g.keys.up = true;
+    let near = 0, flying = 0;
+    for (let i = 0; i < 3000 && g.screen === 'playing'; i++) {
+      g.step();
+      const t = g.truck;
+      if (!(t.rearContact || t.frontContact)) continue;
+      for (const b of g.critters.birds) {
+        if (b.hit) continue;
+        flying++;
+        // what a bird is hit by: the truck's chassis and wheels, as circles (Critters.step)
+        const T = t.T, hit = [[T[0], T[1], CRITTERS.truckRadius], [T[2], T[3], t.wheelRadius + 6], [T[4], T[5], t.wheelRadius + 6]]
+          .some(([x, y, r]) => Math.hypot(b.x - x, b.y - y) < r + CRITTERS.birdRadius + 4);
+        if (hit) near++;
+      }
+    }
+    assert.ok(flying > 1000, `course ${course}: ${flying} looked at`);
+    assert.equal(near, 0, `course ${course}: ${near} birds within reach of a grounded truck`);
+  }
 });

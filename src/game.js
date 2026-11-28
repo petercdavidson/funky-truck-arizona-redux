@@ -921,6 +921,7 @@ export class Game {
     if (!key) return;
     this[option] = !this[option];
     this.store.set(key, this[option]);
+    if (option === 'dynamicCamera' || option === 'crashCam') this.reframe();
   }
 
   /** The Controller screen: set `action` to gamepad button i (or put them all back, with no action). */
@@ -934,6 +935,25 @@ export class Game {
   cycleViewWidth() {
     this.viewWidth = (this.viewWidth + 1) % VIEW_WIDTHS.length;
     this.store.set('viewWidth', this.viewWidth);
+    this.reframe();
+  }
+
+  /**
+   * A camera option changed with a run paused (the pause menu's Camera screen): show at once the
+   * zoom it would be settled on, the truck (or wreck) staying where it is on the screen, rather
+   * than leaving the frozen view as it was until you drive on.
+   */
+  reframe() {
+    if (!this.truck || !this.levelData || this.rules.retro || !['paused', 'pauseOptions', 'pauseCamera'].includes(this.screen)) return;
+    const z0 = this.zoom, [fx, fy] = this.focus, sx = (fx - this.camX) / z0, sy = (fy - this.camY) / z0;
+    let z = this.baseZoom;
+    if (this.crashCamActive) z = Math.max(this.crashFrame().zoom, z);
+    else if (this.dynamicCameraActive) z = this.dynamicTarget();
+    else { this.back = 0; this.backV = 0; }
+    this.zoom = z; this.zoomV = 0;
+    this.camX = this.clampCamX(fx - sx * z); this.camY = fy - sy * z;
+    this.clampCamY();
+    this.teleportCount++;   // (drawn as it is now, not between the last two steps)
   }
 
   /** The least the camera pulls back: the View Width option, outside 2006 Mode. */
@@ -1595,7 +1615,9 @@ export class Game {
       this.camY -= this.viewH * (this.zoom - z0) / 2;
     }
     else if (this.dynamicCameraActive) this.updateZoom();
-    else { this.zoom = this.baseZoom; this.back = 0; this.backV = 0; }
+    // (what it would pull back for is kept up to date even when it's off, so switching it on with
+    // the run paused can show at once how far out it would be: `reframe`)
+    else { this.zoomInputs(); this.zoom = this.baseZoom; this.back = 0; this.backV = 0; }
     // The original camera: it keeps the truck 150 from the left and halfway down, moving a fifth
     // of the way there each step, at most a tile. The dynamic camera is the same with the frame
     // pulled back: distances on the stage scale with the zoom, so on screen it behaves alike.
@@ -1694,6 +1716,28 @@ export class Game {
 
   /** The dynamic camera: pull back for sustained speed and for time spent high above the ground. */
   updateZoom() {
+    const C = CAMERA, backwards = this.zoomInputs();
+    const spring = (x, v, to, w) => { v += w * w * (to - x) - 2 * w * v; return [x + v, v]; };
+    const ramp = (v, a, b) => Math.max(0, Math.min(1, (v - a) / (b - a)));
+    const base = this.baseZoom, target = this.dynamicTarget();
+    let [z, v] = spring(this.zoom, this.zoomV, target, C.zoomW);
+    v = Math.max(-C.maxRate * base, Math.min(C.maxRate * base, v));
+    this.zoom = Math.max(base, this.zoom + v); this.zoomV = v;
+    // Reversing: ease the frame back, slowly, and only as far as lookBack.
+    [this.back, this.backV] = spring(this.back, this.backV, ramp(backwards, C.backFrom, C.backTo), C.backW);
+    this.back = Math.max(0, Math.min(1, this.back));
+  }
+
+  /** The zoom the dynamic camera is heading for: pulled back for the speed and height it has seen. */
+  dynamicTarget() {
+    const C = CAMERA, ramp = (v, a, b) => Math.max(0, Math.min(1, (v - a) / (b - a)));
+    return this.baseZoom * Math.min(C.maxZoom, 1
+      + ramp(this.camSpeed, C.speedFrom, C.speedTo) * C.speedZoom
+      + ramp(this.ground, C.heightFrom, C.heightTo) * C.heightZoom);
+  }
+
+  /** The dynamic camera's springs for speed and height above the ground; returns how fast it's reversing. */
+  zoomInputs() {
     const C = CAMERA, t = this.truck;
     const smoothstep = (v, a, b) => { const x = Math.max(0, Math.min(1, (v - a) / (b - a))); return x * x * (3 - 2 * x); };
     // A critically damped spring: no overshoot, and no sudden starts or stops.
@@ -1718,17 +1762,7 @@ export class Game {
     [this.camSpeed, this.camSpeedV] = spring(this.camSpeed, this.camSpeedV, speed, C.speedW);
     [this.ground, this.groundV] = spring(this.ground, this.groundV, height, C.heightW);
     this.ground = Math.max(0, this.ground);
-    const ramp = (v, a, b) => Math.max(0, Math.min(1, (v - a) / (b - a)));
-    const base = this.baseZoom;
-    const target = base * Math.min(C.maxZoom, 1
-      + ramp(this.camSpeed, C.speedFrom, C.speedTo) * C.speedZoom
-      + ramp(this.ground, C.heightFrom, C.heightTo) * C.heightZoom);
-    let [z, v] = spring(this.zoom, this.zoomV, target, C.zoomW);
-    v = Math.max(-C.maxRate * base, Math.min(C.maxRate * base, v));
-    this.zoom = Math.max(base, this.zoom + v); this.zoomV = v;
-    // Reversing: ease the frame back, slowly, and only as far as lookBack.
-    [this.back, this.backV] = spring(this.back, this.backV, ramp(backwards, C.backFrom, C.backTo), C.backW);
-    this.back = Math.max(0, Math.min(1, this.back));
+    return backwards;
   }
 
   spawnDirt(x, y, vx, vy) { // X7381

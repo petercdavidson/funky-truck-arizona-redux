@@ -34,7 +34,7 @@ let scrapeState = { on: false, speed: 0 };
 
 // Browsers only start audio after the player taps or presses a key. (iOS Safari only takes the
 // end of a tap as one, so listen for that too.)
-for (const ev of ['pointerdown', 'pointerup', 'touchend', 'keydown']) window.addEventListener(ev, () => sound.unlock(), { capture: true });
+for (const ev of ['pointerdown', 'pointerup', 'touchstart', 'touchend', 'click', 'keydown']) window.addEventListener(ev, () => sound.unlock(), { capture: true });
 
 // ---------------------------------------------------------------------------------------------
 // Input state. Several sources can hold the same control, so each source keeps its own keys

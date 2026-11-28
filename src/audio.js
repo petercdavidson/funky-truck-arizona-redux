@@ -118,9 +118,21 @@ const SET = {
     const gf = ctx.createBiquadFilter(); gf.type = 'bandpass'; gf.frequency.value = 260; gf.Q.value = 0.7;
     const gg = ctx.createGain(); gg.gain.value = 0;
     grit.connect(gf).connect(gg).connect(out); grit.start();
+    // (A new voice starts at the pitch, tone and loudness it should have, not at the nodes'
+    // defaults: from those it slid down from 440 Hz at full volume, a squeal whenever the engine
+    // came back, as it does coming down below 20 km.)
+    let first = true;
     return engineShell(k, [a.o, b.o, grit], out, ({ throttle, speed, airborne, volume = 1 }) => {
-      smooth(out.gain, volume, k, 0.1);
       const f = 48 + speed * 70 + throttle * 16 + (airborne && throttle ? 24 : 0);
+      if (first) {
+        first = false;
+        const now = ctx.currentTime;
+        out.gain.setValueAtTime(volume, now);
+        a.o.frequency.setValueAtTime(f, now); b.o.frequency.setValueAtTime(f / 2, now);
+        lp.frequency.setValueAtTime(500 + throttle * 600 + speed * 400, now);
+        gf.frequency.setValueAtTime(190 + speed * 170, now);
+      }
+      smooth(out.gain, volume, k, 0.1);
       smooth(a.o.frequency, f, k, 0.08); smooth(b.o.frequency, f / 2, k, 0.08);
       smooth(a.g.gain, 0.10 + throttle * 0.08, k); smooth(b.g.gain, 0.035 + throttle * 0.04, k);
       smooth(lp.frequency, 500 + throttle * 600 + speed * 400, k, 0.1);
@@ -353,6 +365,9 @@ export class Sound {
       const d = white.getChannelData(0);
       for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
       this.ctx = ctx;
+      // (iOS can stop it on its own, and doesn't always start it again: try whenever it stops,
+      // while the page is showing; the next tap tries too)
+      ctx.onstatechange = () => { if (ctx.state !== 'running' && !document.hidden && !this.held) ctx.resume().catch(() => {}); };
       this.kit = { ctx, out: master, master, noise: white, samples: {} };
       // The few recorded clips (everything else is made here), loaded once sound can start.
       for (const [name, file] of Object.entries(SAMPLES)) {
@@ -363,7 +378,18 @@ export class Sound {
           .catch(() => { /* no clip: that cue stays silent */ });
       }
     }
-    if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+    // Start it again if it isn't running, whatever the reason: 'suspended', or iOS's 'interrupted'
+    // (a call, another app's audio, the page coming back), which the old check for 'suspended'
+    // alone missed, leaving the game silent until you switched away and back. A one-sample silent
+    // sound played inside the tap is what really unlocks Safari's audio.
+    if (this.ctx.state !== 'running' && !document.hidden) {
+      this.ctx.resume().catch(() => {});
+      try {
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.ctx.createBuffer(1, 1, this.ctx.sampleRate);
+        src.connect(this.ctx.destination); src.start();
+      } catch { /* no matter */ }
+    }
   }
 
   get ready() { return !!this.ctx && this.ctx.state === 'running'; }
@@ -415,6 +441,7 @@ export class Sound {
   /** Pause or resume all sound (when the page is hidden, say). */
   suspend(on) {
     if (!this.ctx) return;
+    this.held = on;
     if (on) this.ctx.suspend().catch(() => {}); else this.ctx.resume().catch(() => {});
   }
 }

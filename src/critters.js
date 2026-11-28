@@ -25,7 +25,11 @@ export const CRITTERS = {
   look: 26,               // steps a bird looks ahead for ground in its way
   wallLook: 90,           // px ahead a bird sees a wall it should turn back from
   turn: 0.07,             // px/step² a bird's speed changes by as it turns round
-  clear: 70,              // px a bird keeps above the ground
+  clear: 190,             // px a bird likes to keep above the ground (it climbs when it's nearer)...
+  reach: 145,             // ...and never comes nearer than: out of reach of a truck with a wheel on the ground
+                          // (one standing on a wheel reaches 22.5 + 72 + 28.5 + 9 = 132 px up), so it takes some air
+  reachSide: 110,         // px either side the ground is looked at for that (a truck reaches that far from where its wheels touch)
+  climbFast: 10,          // px/step a bird too near the ground is lifted by, at most
   highest: 150 * 64 / 2.5, // px: no bird comes in more than 150 m above the ground
   weedBounce: 0.12,       // the share of a tumbleweed's speed into the ground it bounces back with
   weedKick: 0.15,         // ...and off the truck (its tyres, its chassis): pushed along, hardly thrown
@@ -196,18 +200,33 @@ export class Critters {
     return [h.nx, h.ny];
   }
 
-  /** Whether (x, y) is open sky with room below it: no ground over it, and none within `clear` under it. */
+  /** Whether (x, y) is open sky with room below it: no ground over it, and none within `clear` under it (or either side). */
   static openSky(world, x, y, clear) {
     if (world.down(x, y - 1200, y)) return false;
-    return !world.down(x, y, y + clear);
+    return Critters.gap(world, x, y, clear) >= clear;
+  }
+
+  /**
+   * How far below (x, y) the highest ground is, anywhere within `reachSide` either side (looked at
+   * in five places), up to `most` (returned when there's none that near).
+   */
+  static gap(world, x, y, most, side = CRITTERS.reachSide) {
+    let g = most;
+    for (let dx = -side; dx <= side; dx += side / 2) {
+      const h = world.down(x + dx, y, y + g);
+      if (h) g = h.y - y;
+    }
+    return g;
   }
 
   /**
    * Where a new one goes: just out of sight round the view (centre cx, cy; half sizes hw, hh) on
    * the side you're heading for (any side when you're slow), at [x, y].
    */
-  spawnPoint(view, heading) {
+  spawnPoint(view, heading, anywhere = false) {
     const R = this.random, [vx, vy] = heading, sp = Math.hypot(vx, vy);
+    // (at the start: anywhere in sight or just out of it, so they're not all bunched up just off screen)
+    if (anywhere) return [view.cx + (R() - 0.5) * 2 * (view.hw + 300), view.cy + (R() - 0.5) * 2 * view.hh * 1.3];
     const out = 60 + 260 * R();
     if (sp > 2 && Math.abs(vy) > Math.abs(vx) * 1.5) {
       // going up or down: above or below the view
@@ -219,10 +238,10 @@ export class Critters {
   }
 
   /** A new bird (and a few more in a flock with it) in open sky out of sight. */
-  spawnBird(view, world, heading, sky = () => true) {
+  spawnBird(view, world, heading, sky = () => true, anywhere = false) {
     const R = this.random;
     for (let tries = 0; tries < 6; tries++) {
-      const [x, y] = this.spawnPoint(view, heading);
+      const [x, y] = this.spawnPoint(view, heading, anywhere);
       if (!Critters.openSky(world, x, y, CRITTERS.clear) || !sky(x, y)) continue;
       // (and not too high: ground within 150 m below)
       if (!world.down(x, y, y + CRITTERS.highest)) continue;
@@ -240,14 +259,15 @@ export class Critters {
   }
 
   /** A new tumbleweed out of sight, on the first ground down from above the view. */
-  spawnWeed(view, world, heading, sky = () => true) {
+  spawnWeed(view, world, heading, sky = () => true, anywhere = false, near = null) {
     for (let tries = 0; tries < 6; tries++) {
-      const [x] = this.spawnPoint(view, [heading[0], 0]);
+      const [x] = this.spawnPoint(view, [heading[0], 0], anywhere);
       const h = world.down(x, view.cy - view.hh - 1200, view.cy + view.hh + 1200);
       if (!h || h.ny > -0.5) continue;   // (only on ground facing up)
       const y = h.y - 1;
       if (!sky(h.x, y - CRITTERS.weedRadius)) continue;   // (out in the open, under the sky)
-      if (Math.abs(y - view.cy) < view.hh + 30 && Math.abs(x - view.cx) < view.hw + 30) continue;   // (never in sight)
+      if (!anywhere && Math.abs(y - view.cy) < view.hh + 30 && Math.abs(x - view.cx) < view.hw + 30) continue;   // (never in sight)
+      if (near && Math.hypot(h.x - near[0], y - near[1]) < 200) continue;   // (at the start, not on the truck)
       this.weeds.push({ x: h.x, y, px: h.x, py: y, vx: 0, vy: 0, rot: this.random() * 6, spin: 0, life: 0, cool: 0, still: 0, sleep: false, ground: true });
       return true;
     }
@@ -325,6 +345,17 @@ export class Critters {
     this.weeds = this.weeds.filter((w) => !gone(w));
     // new ones out of sight, the way you're heading
     const heading = truck ? [truck.T[0] - truck.P[0], truck.T[1] - truck.P[1]] : wreck ? [wreck.T[0] - wreck.P[0], wreck.T[1] - wreck.P[1]] : [0, 0];
+    if (!this.started) {
+      // The first step: all of them at once, round the start, in sight too (not on the truck).
+      this.started = true;
+      const at = truck ? [truck.T[0], truck.T[1]] : null;
+      for (let i = 0; i < 40 && this.birds.length < this.wantBirds; i++) {
+        const n = this.birds.length;
+        this.spawnBird(view, thin, heading, sky, true);
+        if (at) this.birds = this.birds.filter((b, j) => j < n || Math.hypot(b.x - at[0], b.y - at[1]) > 160);
+      }
+      for (let i = 0; i < 40 && this.weeds.length < this.wantWeeds; i++) this.spawnWeed(view, world, heading, sky, true, at);
+    }
     if (this.birds.length < this.wantBirds && R() < 0.25) this.spawnBird(view, thin, heading, sky);
     if (this.weeds.length < this.wantWeeds && R() < 0.15) this.spawnWeed(view, world, heading, sky);
     // what hits: circles round the truck's chassis centre and its wheels (and how fast each moves)
@@ -350,8 +381,11 @@ export class Critters {
         b.vy += Math.sin(b.life * 0.03 + b.flap * 0.1) * 0.02 - b.vy * 0.05;
         // ground in the way ahead, or too near below: climb; a wall right ahead: turn back
         const ahead = thin.collide(b.x, b.y, b.x + b.vx * C.look, b.y + b.vy * C.look + C.clear * 0.5);
-        const under = thin.down(b.x + b.vx * 8, b.y, b.y + C.clear);
-        if (ahead || under) b.vy = Math.max(-2.5, b.vy - 0.18);
+        // (how much room there is below, looked at every third step: it's slow to find, and
+        // between times reckoned from how far the bird has gone up or down since)
+        if (b.gap === undefined || b.life % 3 === 0) { b.gap = Critters.gap(thin, b.x + b.vx * 4, b.y, C.clear); b.gapY = b.y; }
+        const room = b.gap - (b.y - b.gapY);
+        if (ahead || room < C.clear) b.vy = Math.max(-2.5, b.vy - 0.18);
         // a wall ahead: turn round, smoothly (slowing, then speeding up the other way, rising a
         // little as it goes round); `dir` is the way it's turning to
         const cruise = b.cruise || 2, going = Math.sign(b.vx) || b.dir;
@@ -373,6 +407,10 @@ export class Critters {
           this.knock(b, vx * 0.9 + dx / d * (2 + sp * 0.3), vy * 0.9 + dy / d * (2 + sp * 0.3) - 2);
           this.events.push({ kind: 'bird', x: b.x, y: b.y, speed: sp });
           this.whacked++;
+        } else {
+          // never within reach of a truck on its wheels: lifted (quickly, but not in a jump) if it is
+          const g = b.gap - (b.y - b.gapY);
+          if (g < C.reach && !thin.down(b.x, b.y - C.climbFast - 1, b.y)) { b.y -= Math.min(C.climbFast, C.reach - g); b.vy = Math.min(b.vy, 0); }
         }
       } else if (b.rest === 0) {
         // tumbling down until it lands (bouncing off walls)

@@ -1488,7 +1488,8 @@ export class Renderer {
     const hud = { size: 12.85, font: HUD_FONT, weight: '800', align: 'right' };
     // (Time Trial's stunt tracks have no clock: their HUD is the score, as anywhere else)
     if (game.mode === 'trial' && !game.isStunt) { this.trialHud(game, R, hud); return; }
-    this.text('score', R + 0.5, 9, { size: 12.5, font: HUD_FONT, weight: '800', align: 'right' });
+    // (the same size as the speedometer's label, its baseline level with it)
+    this.text('score', R + 0.5, 20.5, { size: 15, font: HUD_FONT, weight: '800', align: 'right', baseline: 'alphabetic' });
     this.text(String(game.score), R, 22, hud);
     let y2 = 34;
     if (game.onCourse) { this.text(`${game.metres} m`, R, y2, { ...hud, color: 'rgba(255,255,255,0.9)' }); y2 += 12; }
@@ -1511,7 +1512,7 @@ export class Renderer {
 
   /** Time Trial's HUD at the top right: the race clock, the gap to the ghost, and the best time. */
   trialHud(game, R, hud) {
-    this.text('time', R + 0.5, 9, { ...hud, size: 12.5 });
+    this.text('time', R + 0.5, 20.5, { ...hud, size: 15, baseline: 'alphabetic' });
     this.text(formatTime(game.clock), R, 22, { ...hud, size: 20 });
     if (game.split !== null && game.ghost && game.screen === 'playing') {
       this.text(formatGap(game.split), R, 45, { ...hud, size: 14, color: game.split <= 0 ? AHEAD : BEHIND });
@@ -1837,7 +1838,7 @@ export class Renderer {
       }
       this.roundRect(V.x, V.y, V.w, V.h, 4, 'rgba(0,0,0,0.22)');
       const v = choiceLabel(game, row.key, game.sandbox[row.key]);
-      const changed = row.key !== 'course' && game.sandbox[row.key] !== row.dflt;
+      const changed = game.sandbox[row.key] !== row.dflt; // (the track too: anything but Endless)
       this.centredLabel(v, V.x + V.w / 2, V.y + V.h / 2, V.w - 6, { size: tall ? 15 : 12, weight: '800', color: changed ? MILESTONE_GOLD : '#fff' });
     });
     this.buttons(screen, game, false);
@@ -1919,7 +1920,8 @@ export class Renderer {
     // the body the ground can touch (touching it scrapes the cab). The body itself has no
     // collision with the ground. Trucks hit each other as circles (dashed, faint): shown only when there are others.
     const cars = [{ T, t: game.truck, s: 1 }];
-    if (game.battle) for (const e of game.battle.bots) if (!e.wreck) cars.push({ T: e.truck.T, t: e.truck, s: e.s });
+    // (where they're drawn this frame: between two steps, as the art is, or the rings lag the cars)
+    if (game.battle) for (const e of game.battle.bots) if (!e.wreck) cars.push({ T: v.B?.e.get(e.id)?.T || e.truck.T, t: e.truck, s: e.s });
     if (!game.wreck && cars.length > 1) {
       ctx.lineWidth = 1.5 * z;
       for (const c of cars) for (const k of circles(c.T, c.s)) ring(k.x, k.y, k.r, 'rgba(110, 220, 255, 0.5)', true);
@@ -1939,13 +1941,45 @@ export class Renderer {
       const P = c.T, s = c.s;
       for (const k of [2, 4]) { ring(s * P[k], P[k + 1], R, 'rgba(255, 240, 90, 0.95)'); dot(s * P[k], P[k + 1], 'rgba(255, 240, 90, 1)'); }
       // the roof probe: (10, -30) from the chassis, turned with the body (Truck.probeBody)
-      const a = c.t.bodyRot * Math.PI / 180, px = 10 * Math.cos(a) + 30 * Math.sin(a) + P[0], py = 10 * Math.sin(a) - 30 * Math.cos(a) + P[1];
+      // (the body's angle from these same points, as Truck.updateBodyRot has it)
+      const a = Math.atan2(P[9] - P[7], P[8] - P[6]), px = 10 * Math.cos(a) + 30 * Math.sin(a) + P[0], py = 10 * Math.sin(a) - 30 * Math.cos(a) + P[1];
       ctx.setLineDash([]); ctx.strokeStyle = 'rgba(255, 90, 90, 0.8)'; ctx.fillStyle = 'rgba(255, 90, 90, 0.95)';
       ctx.beginPath(); ctx.moveTo(s * P[0], P[1]); ctx.lineTo(s * px, py); ctx.stroke();
       ctx.beginPath(); ctx.arc(s * px, py, 3 * z, 0, Math.PI * 2); ctx.fill();
       ring(s * px, py, R, 'rgba(255, 90, 90, 0.9)');
     }
+    if (game.critters) this.critterHitboxes(game, v, ring, dot);
     ctx.restore();
+  }
+
+  /**
+   * Birds' and tumbleweeds' hitboxes. Magenta, dashed: what hits the truck, which hits them with
+   * circles of its own (round its chassis and wheels, also magenta, dashed): they're hit when two
+   * magenta circles touch. Yellow, solid: what touches the ground (a bird's is small: it flies
+   * close round things; a tumbleweed's is its whole ball, the same circle as its magenta one).
+   */
+  critterHitboxes(game, v, ring, dot) {
+    const ctx = this.ctx, C = game.critters, z = game.zoom, t = v.t ?? 1, HIT = 'rgba(255, 110, 230, 0.9)', GROUND = 'rgba(255, 240, 90, 0.95)';
+    const at = (o) => [o.px == null ? o.x : o.px + (o.x - o.px) * t, o.py == null ? o.y : o.py + (o.y - o.py) * t];
+    ctx.lineWidth = 1.5 * z;
+    if (!game.wreck) {
+      const T = v.T;
+      ring(T[0], T[1], CRITTERS.truckRadius, HIT, true);
+      for (const k of [2, 4]) ring(T[k], T[k + 1], game.truck.wheelRadius + 6, HIT, true);
+    }
+    const birdGround = game.thinWorld.offset, weedGround = game.weedWorld.offset;
+    for (const b of C.birds) {
+      const [x, y] = at(b);
+      if (!b.hit) ring(x, y, CRITTERS.birdRadius, HIT, true);
+      ring(x, y, Math.max(birdGround, 1.5 * z), GROUND);
+    }
+    for (const w of C.weeds) {
+      const [x, y] = at(w);
+      ring(x, y, CRITTERS.weedRadius, HIT, true);
+      ring(x, y, weedGround, GROUND);
+      dot(x, y, GROUND);
+    }
+    ctx.setLineDash([]);
   }
 
   /** The Stage Editor screen: load a stage to play, or open the editor (in a new tab). */
