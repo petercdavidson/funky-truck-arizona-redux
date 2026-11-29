@@ -512,13 +512,15 @@ test('a body comes in its own colour; paint is chosen for the body in hand, and 
   g.cycleLook('body', 1);
   assert.equal(g.look.paint, 1, 'body 1 in its own colour');
   g.cycleLook('paint', -1); g.cycleLook('paint', -1);
-  assert.equal(g.look.paint, 5, 'repainted (it wraps round)');
+  assert.equal(g.look.paint, 6, 'repainted pink (it wraps round)');
   const again = new Game(data, { store });
-  assert.deepEqual(again.look, { body: 1, tyre: 0, hub: 0, paint: 5 }, 'the loadout is remembered');
+  assert.deepEqual(again.look, { body: 1, tyre: 0, hub: 0, paint: 6 }, 'the loadout is remembered');
+  g.cycleLook('paint', 1);
+  assert.equal(g.look.paint, 0, 'pink is the last paint');
   g.cycleLook('body', 1); g.cycleLook('body', -1);
   assert.equal(g.look.paint, 1, 'leaving the body and coming back: its own colour again');
 
-  for (const bad of [[0, 1, 2, 3, 4, 5], 9, 'red', 1.5]) {
+  for (const bad of [[0, 1, 2, 3, 4, 5], 7, 9, 'red', 1.5]) {
     const s = memoryStore();
     s.set('truckLook', { body: 3, tyre: 2, hub: 1, paint: bad });
     const h = new Game(data, { store: s });

@@ -163,8 +163,8 @@ function statsButtons(tall, extra = {}, sandbox = false) {
     { rect: tall ? r(185, 404, 125, 44) : r(293, 254, 115, 28), label: 'No', action: 'resetNo', show: asking, ...extra },
   ];
 }
-/** The title's Redux!, in a bright version of your truck's paint (by paint: yellow, red, green, blue, white, sage). */
-const REDUX_COLOURS = ['#d8c770', '#e19279', '#b4d469', '#64c6d3', '#d8eaec', '#9cb08d'];
+/** The title's Redux!, in a bright version of your truck's paint (by paint: yellow, red, green, blue, white, sage, pink). */
+const REDUX_COLOURS = ['#d8c770', '#e19279', '#b4d469', '#64c6d3', '#d8eaec', '#9cb08d', '#f08cc4'];
 /** The title's drop shadow colour. */
 const TITLE_SHADOW = '#7d5545';
 /** The title screen's buttons. Play opens the mode picker (the 'modes' screen) over it. */

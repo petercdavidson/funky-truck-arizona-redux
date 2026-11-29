@@ -20,6 +20,8 @@ export const TILE = 64;          // s4c2
 export const STAGE_W = 576;      // Z7552
 export const STAGE_H = 448;      // B9752
 export const STEP_HZ = 70;       // the SWF frame rate
+/** The garage's paints: the six bodies' own colours, then pink (EXTRA_PAINTS in assets.js). */
+export const PAINTS = 7;
 
 const PI = Math.PI;
 /** 0 at 0, 1 at 1 (and beyond), easing in and out. */
@@ -734,7 +736,8 @@ export class Game {
     this.truck = new Truck();
     this.garageTruck = new Truck();
     // y66D2. `paint` is the index of the body whose colour the truck wears. Choosing a body puts
-    // it in its own colour; another colour is chosen for the body in hand.
+    // it in its own colour; another colour is chosen for the body in hand. Paints after the
+    // bodies' six (PAINTS) are ones no body comes in (pink).
     this.look = { body: 0, tyre: 0, hub: 0, paint: 0 };
     this.score = 0;                   // D9522
     this.bonus = 0;                   // Z3F62
@@ -854,7 +857,7 @@ export class Game {
     if (look && typeof look === 'object') {
       const ok = (v) => Number.isInteger(v) && v >= 0 && v < 6;
       for (const k of ['body', 'tyre', 'hub']) if (ok(look[k])) this.look[k] = look[k];
-      this.look.paint = ok(look.paint) ? look.paint : this.look.body;
+      this.look.paint = Number.isInteger(look.paint) && look.paint >= 0 && look.paint < PAINTS ? look.paint : this.look.body;
     }
     this.garageTruck.reset(STAGE_W / 2, 120);
   }
@@ -910,7 +913,8 @@ export class Game {
   /** Step 'body', 'tyre', 'hub' or 'paint' by `delta`. A new body comes in its own colour. */
   cycleLook(part, delta) {
     const L = this.look;
-    L[part] = (L[part] + delta + 6) % 6;
+    const n = part === 'paint' ? PAINTS : 6;
+    L[part] = (L[part] + delta + n) % n;
     if (part === 'body') L.paint = L.body;
     this.saveLook();
   }

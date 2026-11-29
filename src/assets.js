@@ -160,14 +160,17 @@ function repaint(k, img, from, to) {
   return c;
 }
 
-/** paints[body][colour]: a sprite frame of each body in each body's paint. */
+/** Paints no body comes in (hue, saturation, lightness), after the bodies' own: pink. */
+const EXTRA_PAINTS = [[328, 0.72, 0.68]];
+
+/** paints[body][colour]: a sprite frame of each body in each body's paint, then the extra paints. */
 function buildPaints(bodies) {
   const imgs = bodies.map((f) => {
     const c = makeCanvas(f.img.width, f.img.height);
     c.getContext('2d', { willReadFrequently: true }).drawImage(f.img, 0, 0);
     return c;
   });
-  const colours = imgs.map((img, k) => paintOf(k, img));
+  const colours = [...imgs.map((img, k) => paintOf(k, img)), ...EXTRA_PAINTS];
   return bodies.map((f, k) => colours.map((to, j) => (j === k ? f : { ...f, img: repaint(k, imgs[k], colours[k], to) })));
 }
 
