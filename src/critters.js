@@ -22,11 +22,12 @@ export const CRITTERS = {
   weedRadius: 25 * 45 / 72, // px: a tumbleweed's size: its art's 50 px circle, drawn at the tyres' scale (45/72; Game.weedWorld pushes out by this)
   chassisRadius: 21.5,    // px: a truck's chassis hits things too (see truckCircles), so none fits between its wheels
                           // (as big as it can be without coming down past the tyres, less how far it sags)
-  // Your truck landing on one, coming down at v px/step, launches it once (as fast as landings did
-  // before 1.26.10): `side` times v sideways, up to `sideMost` (and `carry`
-  // of the truck's own speed along), and `up` times v up, each more or less by up to
-  // `vary`. Slower than `from`, it isn't launched. `square`: how squarely
-  // below what hits it it must be (1: straight down), if it isn't under the truck.
+  // Your truck landing on one, coming down at v px/step, launches it once, out by its nearer side
+  // (about as fast as landings did before 1.26.10): `side` times v sideways, up to `sideMost`
+  // (and if that's the way the truck's going, `carry` of its speed too, to get clear ahead of
+  // it), and `up` times v up, each more or less by up to `vary`. Slower than `from`, it isn't
+  // launched. `square`: how squarely below what hits it it must be (1: straight down), if it
+  // isn't under the truck.
   launch: { from: 2.6, side: 3.4, sideMost: 19, carry: 0.6, up: 0.9, vary: 0.15, square: 0.35 },
   underOut: 4,            // px/step: a tumbleweed under a truck, between its wheels, slides out past it at least this fast
   weedGap: 34,            // px (more than a tumbleweed across) between tumbleweeds as they come in, and...
@@ -498,14 +499,14 @@ export class Critters {
       // stayed: so it slides out instead, one way (behind a truck on the move, else by the
       // nearer wheel), through the truck, which doesn't touch it again till it's clear.
       const under = truck && underTruck(truck.T, w.x, w.y);
-      // But one it lands on is launched first (once): the way the truck's going, else out by the
-      // nearer side. It goes through the truck as well, till it's clear.
+      // But one it lands on is launched first (once), out by the nearer side, forwards or
+      // backwards, however the truck's moving. It goes through the truck as well, till it's clear.
       const drop = !truck ? 0 : h ? h[3] : truck.T[1] - truck.P[1], Z = C.launch;
       const below = h ? (w.y - h[1]) / (Math.hypot(w.x - h[0], w.y - h[1]) || 1) : 0;
       if (!w.out && drop > Z.from && (under || below > Z.square)) {
-        const vx = truck.T[0] - truck.P[0], side = Math.abs(vx) > 1 ? Math.sign(vx) : Math.sign(w.x - truck.T[0]) || (R() < 0.5 ? -1 : 1);
+        const vx = truck.T[0] - truck.P[0], side = Math.sign(w.x - (truck.T[2] + truck.T[4]) / 2) || (R() < 0.5 ? -1 : 1);
         const vary = () => 1 + (R() - 0.5) * 2 * Z.vary;
-        w.vx = side * Math.min(Z.sideMost, Z.side * drop) * vary() + vx * Z.carry;
+        w.vx = side * Math.min(Z.sideMost, Z.side * drop) * vary() + (vx * side > 0 ? vx * Z.carry : 0);
         w.vy = Math.min(w.vy, -Z.up * drop * vary());
         w.spin = side * drop * 0.02;
         // (`out` is along the truck, which may be facing left: upside down, say)

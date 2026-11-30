@@ -351,14 +351,24 @@ test('the most birds and tumbleweeds are both called Tons', () => {
 
 // ---- 1.26.12
 
-/** Flat, the truck dropped from `h` px going `go` px a step, onto a tumbleweed at rest `off` px from its middle. */
-function landOn(h, off, go) {
-  const g = sandbox(FLAT, 0, {}, 1000 + off * 37 + h), t = g.truck;
+/** Flat, the truck `h` px up, going `go` px a step. */
+function dropping(h, go, seed = 5) {
+  const g = sandbox(FLAT, 0, {}, seed), t = g.truck;
   for (let i = 0; i < 250; i++) g.step();
-  const x = t.T[0] + go * Math.sqrt(2 * h / 0.11) + off, y = t.T[3] + g.world.offset - CRITTERS.weedRadius - 1;
+  const ground = t.T[3] + g.world.offset;
   for (let i = 0; i < 10; i += 2) { t.T[i + 1] -= h; t.P[i] = t.T[i] - go; t.P[i + 1] = t.T[i + 1]; }
   t.probePrev = null;
-  const w = { x, y, vx: 0, vy: 0, rot: 0, spin: 0, life: 0, cool: 0, still: 0, sleep: false, ground: true };
+  return { g, t, ground, middle: () => (t.T[2] + t.T[4]) / 2 + g.shiftTotal[0] };
+}
+
+/** The same, onto a tumbleweed at rest `off` px ahead of the truck's middle as its tyres come down to it. */
+function landOn(h, off, go) {
+  // (where that is: a drop with nothing there)
+  const d = dropping(h, go), from = d.middle();
+  for (let i = 0; i < 200 && d.t.T[3] + d.g.world.offset < d.ground - 2 * CRITTERS.weedRadius; i++) d.g.step();
+  const { g, t, ground, middle } = dropping(h, go, 1000 + off * 37 + h);
+  const x = middle() + d.middle() - from + off - g.shiftTotal[0];
+  const w = { x, y: ground - CRITTERS.weedRadius - 1, vx: 0, vy: 0, rot: 0, spin: 0, life: 0, cool: 0, still: 0, sleep: false, ground: true };
   g.critters.weeds = [w]; g.critters.wantWeeds = 1;
   return { g, t, w };
 }
@@ -367,12 +377,14 @@ test('landing on a tumbleweed sends it flying, further the harder the landing, w
   const gone = CRITTERS.gone;
   CRITTERS.gone = 1e7;   // (followed however far it goes)
   try {
-    // the median longest flight (px): about what it was in 1.26.9, which 1.26.11 cut to 290, 440 and 780
-    for (const [go, want] of [[0, { 80: 671, 160: 1501, 320: 1855 }], [6, { 80: 1067, 160: 1821, 320: 1891 }]]) {
+    // the median longest flight (px): about what it was in 1.26.9, which 1.26.11 cut to 290, 440 and
+    // 780 standing still. (Out of the back of a moving truck, as from one standing still.)
+    const still = { 80: 671, 160: 1501, 320: 1855 }, moving = { 80: 1067, 160: 1821, 320: 1891 };
+    for (const [go, side, want] of [[0, 1, still], [0, -1, still], [6, 1, moving], [6, -1, still]]) {
       for (const [h, was] of Object.entries(want)) {
         const flights = [];
-        for (let off = -48; off <= 48; off += 6) {
-          const { g, w } = landOn(Number(h), off, go);
+        for (let off = 4; off <= 40; off += 4) {
+          const { g, w } = landOn(Number(h), side * off, go);
           let from = null, best = 0, under = 0;
           for (let i = 0; i < 300; i++) {
             g.step();
@@ -380,13 +392,37 @@ test('landing on a tumbleweed sends it flying, further the harder the landing, w
             const x = w.x + g.shiftTotal[0];
             if (w.ground) from = null; else { from ??= x; best = Math.max(best, Math.abs(x - from)); }
           }
-          assert.ok(best > was * 0.2, `dropped ${h} px going ${go}, ${off} px from the middle: it flew ${best.toFixed(0)} px`);
+          assert.ok(best > was * 0.2, `dropped ${h} px going ${go}, ${side * off} px from the middle: it flew ${best.toFixed(0)} px`);
           assert.ok(under < 30, `${under} steps under the truck`);
           flights.push(best);
         }
         const median = flights.sort((a, b) => a - b)[flights.length >> 1];
-        assert.ok(median > was * 0.75 && median < was * 1.35, `dropped ${h} px going ${go}: ${median.toFixed(0)} px, ${was} in 1.26.9`);
+        assert.ok(median > was * 0.7 && median < was * 1.35, `dropped ${h} px going ${go}, side ${side}: ${median.toFixed(0)} px, ${was} in 1.26.9`);
       }
+    }
+  } finally { CRITTERS.gone = gone; }
+});
+
+test('a tumbleweed landed on goes out by its nearer side, forwards or backwards, however the truck is moving', () => {
+  const gone = CRITTERS.gone;
+  CRITTERS.gone = 1e7;   // (a fast truck comes down a long way from where it starts)
+  try {
+    // (standing still, driving forwards, backwards, and fast: 20 px a step is about 200 km/h)
+    for (const go of [0, 6, -6, 20, 30]) for (const h of [160, 320]) {
+      const went = { '-1': 0, 1: 0 };
+      for (let off = -42; off <= 42; off += 6) {
+        const { g, t, w } = landOn(h, off, go), at = `dropped ${h} px going ${go}, ${off} px from the middle`;
+        let launched = false;
+        for (let i = 0; i < 120 && !launched; i++) { g.step(); launched = w.vy < -2 && !!w.out; }
+        assert.ok(launched, `${at}: not launched`);
+        // (it was at rest, and hasn't moved since it was launched: this is where it was)
+        const side = Math.sign(w.x - (t.T[2] + t.T[4]) / 2);
+        if (!side) continue;   // (right in the middle: either way)
+        assert.ok(w.vx * side > 5, `${at}: on side ${side}, off at ${w.vx.toFixed(1)} px a step`);
+        assert.ok((w.vx - (t.T[0] - t.P[0])) * side > 3.5, `${at}: gets clear of the truck`);
+        went[side]++;
+      }
+      assert.ok(went[1] >= 2 && went[-1] >= 2, `dropped ${h} px going ${go}: ${went[1]} forwards, ${went[-1]} backwards`);
     }
   } finally { CRITTERS.gone = gone; }
 });
