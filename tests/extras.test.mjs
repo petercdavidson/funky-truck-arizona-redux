@@ -348,3 +348,55 @@ test('with tons of tumbleweeds, none stays under a truck or is knocked back and 
 test('the most birds and tumbleweeds are both called Tons', () => {
   for (const key of ['birds', 'weeds']) assert.equal(SANDBOX_ROW[key].choices.at(-1)[1], 'Tons');
 });
+
+// ---- 1.26.12
+
+/** Flat, the truck dropped from `h` px going `go` px a step, onto a tumbleweed at rest `off` px from its middle. */
+function landOn(h, off, go) {
+  const g = sandbox(FLAT, 0, {}, 1000 + off * 37 + h), t = g.truck;
+  for (let i = 0; i < 250; i++) g.step();
+  const x = t.T[0] + go * Math.sqrt(2 * h / 0.11) + off, y = t.T[3] + g.world.offset - CRITTERS.weedRadius - 1;
+  for (let i = 0; i < 10; i += 2) { t.T[i + 1] -= h; t.P[i] = t.T[i] - go; t.P[i + 1] = t.T[i + 1]; }
+  t.probePrev = null;
+  const w = { x, y, vx: 0, vy: 0, rot: 0, spin: 0, life: 0, cool: 0, still: 0, sleep: false, ground: true };
+  g.critters.weeds = [w]; g.critters.wantWeeds = 1;
+  return { g, t, w };
+}
+
+test('landing on a tumbleweed sends it flying, further the harder the landing, wherever it is under the truck', () => {
+  const gone = CRITTERS.gone;
+  CRITTERS.gone = 1e7;   // (followed however far it goes)
+  try {
+    // the median longest flight (px): about what it was in 1.26.9, which 1.26.11 cut to 290, 440 and 780
+    for (const [go, want] of [[0, { 80: 671, 160: 1501, 320: 1855 }], [6, { 80: 1067, 160: 1821, 320: 1891 }]]) {
+      for (const [h, was] of Object.entries(want)) {
+        const flights = [];
+        for (let off = -48; off <= 48; off += 6) {
+          const { g, w } = landOn(Number(h), off, go);
+          let from = null, best = 0, under = 0;
+          for (let i = 0; i < 300; i++) {
+            g.step();
+            if (underTruck(g.truck.T, w.x, w.y)) under++;
+            const x = w.x + g.shiftTotal[0];
+            if (w.ground) from = null; else { from ??= x; best = Math.max(best, Math.abs(x - from)); }
+          }
+          assert.ok(best > was * 0.2, `dropped ${h} px going ${go}, ${off} px from the middle: it flew ${best.toFixed(0)} px`);
+          assert.ok(under < 30, `${under} steps under the truck`);
+          flights.push(best);
+        }
+        const median = flights.sort((a, b) => a - b)[flights.length >> 1];
+        assert.ok(median > was * 0.75 && median < was * 1.35, `dropped ${h} px going ${go}: ${median.toFixed(0)} px, ${was} in 1.26.9`);
+      }
+    }
+  } finally { CRITTERS.gone = gone; }
+});
+
+test('a landing launches a tumbleweed once, with one rustle and counted once, even one at rest', () => {
+  for (const off of [-45, 0, 45]) {
+    const { g, w } = landOn(80, off, 0), C = g.critters, before = C.tumbled;
+    let heard = 0, fastest = 0;
+    for (let i = 0; i < 60; i++) { g.step(); heard += C.events.filter((e) => e.kind === 'weed').length; fastest = Math.max(fastest, Math.abs(w.vx)); }
+    assert.ok(fastest > 6 && !w.sleep, `${off}: ${fastest.toFixed(1)} px a step sideways`);
+    assert.deepEqual([heard, C.tumbled - before], [1, 1], `${off}`);
+  }
+});
