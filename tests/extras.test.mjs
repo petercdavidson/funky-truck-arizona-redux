@@ -436,3 +436,65 @@ test('a landing launches a tumbleweed once, with one rustle and counted once, ev
     assert.deepEqual([heard, C.tumbled - before], [1, 1], `${off}`);
   }
 });
+
+// ---- 1.26.14
+
+/** High up over Flat, the truck coming down at `v` px a step and going `go`, a tumbleweed in the air 60 px below, `off` px from its middle. */
+function overOne(off, v, go) {
+  const g = sandbox(FLAT, 0, {}, 1000 + off * 37), t = g.truck;
+  for (let i = 0; i < 250; i++) g.step();
+  for (let i = 0; i < 10; i += 2) { t.T[i + 1] -= 900; t.P[i] = t.T[i] - go; t.P[i + 1] = t.T[i + 1] - v; }
+  t.probePrev = null;
+  g.camY -= 900; g.lastFocus = null;   // (with the camera up there too: out of view, it'd be gone)
+  const w = { x: (t.T[2] + t.T[4]) / 2 + off, y: t.T[3] + 60, vx: go, vy: 0, rot: 0, spin: 0, life: 0, cool: 0, still: 0, sleep: false, ground: false };
+  g.critters.weeds = [w]; g.critters.wantWeeds = 1;
+  return { g, t, w };
+}
+
+test('a truck coming down on a tumbleweed in the air only bumps it: it isn\'t launched', () => {
+  for (const go of [0, 6, 20]) for (const v of [3, 5, 8]) for (let off = -48; off <= 48; off += 8) {
+    const { g, t, w } = overOne(off, v, go), at = `coming down at ${v}, going ${go}, ${off} px from the middle`;
+    let hit = false, up = 0, side = 0;
+    for (let i = 0; i < 60 && !w.ground; i++) {
+      g.step();
+      if (w.ground) break;
+      if (w.cool) hit = true;
+      up = Math.max(up, -w.vy); side = Math.max(side, Math.abs(w.vx - go));
+    }
+    assert.ok(hit, `${at}: hit`);
+    // (launched, it went up at 2.5 to 9 px a step, and sideways at 10 to 40)
+    assert.ok(up < 1, `${at}: sent up at ${up.toFixed(1)}`);
+    assert.ok(side < 12, `${at}: sent sideways at ${side.toFixed(1)}`);
+    assert.ok(t.T.every(Number.isFinite));
+  }
+});
+
+test('a tumbleweed a truck brings down to the ground under it is launched once it\'s there, not before', () => {
+  let launched = 0;
+  for (const off of [-40, -24, -8, 8, 24, 40]) {
+    // (just above the ground, in the way of a truck coming down)
+    const { g, t, ground } = dropping(260, 0), w = { x: (t.T[2] + t.T[4]) / 2 + off, y: ground - 130, vx: 0, vy: 0, rot: 0, spin: 0, life: 0, cool: 0, still: 0, sleep: false, ground: false };
+    g.critters.weeds = [w]; g.critters.wantWeeds = 1;
+    for (let i = 0; i < 100; i++) {
+      const was = w.vy, high = ground - CRITTERS.weedRadius - w.y;
+      g.step();
+      if (w.vy < -2 && was > -2) { launched++; assert.ok(high < 25, `${off}: launched ${high.toFixed(0)} px up`); break; }
+    }
+  }
+  assert.ok(launched >= 4, `${launched} of 6 launched`);
+});
+
+test('an upside-down truck doesn\'t launch what\'s over it: between its wheels, but above', () => {
+  const g = sandbox(FLAT, 0), t = g.truck;
+  for (let i = 0; i < 250; i++) g.step();
+  const C = g.critters, cx = t.T[0], cy = t.T[1], ground = t.T[3] + g.world.offset;
+  // turned right over, its wheels up, coming down at 5 px a step with one at rest on the ground
+  // where its underside is (as if there were ground up there)
+  for (let i = 0; i < 10; i += 2) { t.T[i] = 2 * cx - t.T[i]; t.T[i + 1] = 2 * cy - t.T[i + 1]; t.P[i] = t.T[i]; t.P[i + 1] = t.T[i + 1] - 5; }
+  const w = { x: cx, y: (t.T[3] + t.T[5]) / 2 - 29, vx: 0, vy: 0, rot: 0, spin: 0, life: 0, cool: 0, still: 0, sleep: false, ground: true };
+  assert.ok(underTruck(t.T, w.x, w.y), 'under it, the way it\'s facing');
+  C.weeds = [w];
+  const floor = { collide: () => ({ x: w.x, y: w.y, nx: 0, ny: -1 }), down: () => null };
+  C.step(t, { cx, cy: ground, hw: 1e4, hh: 1e4 }, floor, floor);
+  assert.ok(w.vy > -2, `${w.vy.toFixed(1)} px a step`);
+});
