@@ -14,12 +14,15 @@
 // which way you're going when there's no ground in sight.
 
 import { WRECK } from './wreck.js';
+import { circles } from './battle.js';
 
 const TILE = 64;
 export const CRITTERS = {
   birdRadius: 9,          // px: how near the truck a bird is hit
   weedRadius: 25 * 45 / 72, // px: a tumbleweed's size: its art's 50 px circle, drawn at the tyres' scale (45/72; Game.weedWorld pushes out by this)
-  truckRadius: 46,        // px round the truck's chassis centre and its wheels that hits things
+  chassisRadius: 12,      // px: a truck's chassis hits things too (see truckCircles), so none fits between its wheels
+  weedGap: 34,            // px (more than a tumbleweed across) between tumbleweeds as they come in, and...
+  weedStart: 155,         // ...either side of where the truck drops in at the start
   gravity: 0.11,          // px/step² for things falling (the truck's own, at Earth gravity)
   gone: 500,              // px out of sight: further than that, it goes (and a new one comes)
   look: 26,               // steps a bird looks ahead for ground in its way
@@ -27,7 +30,7 @@ export const CRITTERS = {
   turn: 0.07,             // px/step² a bird's speed changes by as it turns round
   clear: 190,             // px a bird likes to keep above the ground (it climbs when it's nearer)...
   reach: 145,             // ...and never comes nearer than: out of reach of a truck with a wheel on the ground
-                          // (one standing on a wheel reaches 22.5 + 72 + 28.5 + 9 = 132 px up), so it takes some air
+                          // (one standing on a wheel reaches 22.5 + 72 + 21.5 + 9 = 125 px up), so it takes some air
   reachSide: 110,         // px either side the ground is looked at for that (a truck reaches that far from where its wheels touch)
   climbFast: 10,          // px/step a bird too near the ground is lifted by, at most
   highest: 150 * 64 / 2.5, // px: no bird comes in more than 150 m above the ground
@@ -42,6 +45,21 @@ export const CRITTERS = {
   weedLand: 1.0,          // the truck coming down on one squirts it out sideways and up, this many times as fast as it came down
   weedBlast: 3,           // a blast throws a tumbleweed this many times as hard as a bird
 };
+
+/**
+ * What of a truck hits birds and tumbleweeds, as circles ({ x, y, r, pts: the truck's points it's
+ * on }) from its points T: its wheels, `wheel` px (the size that meets the ground), its body, as
+ * the two circles trucks hit each other with, and its chassis, between the wheels.
+ */
+export function truckCircles(T, wheel) {
+  const [rear, front, ...body] = circles(T, 1);
+  return [{ ...rear, r: wheel }, { ...front, r: wheel }, ...body, { x: T[0], y: T[1], r: CRITTERS.chassisRadius, pts: [0] }];
+}
+
+/** The same for a wreck: its loose wheels, and its body's two circles. */
+export function wreckCircles(wreck) {
+  return [...wreck.wheels.map(({ p }) => ({ x: wreck.T[p * 2], y: wreck.T[p * 2 + 1], r: WRECK.wheelRadius - 1, pts: [p] })), ...wreck.bodyCircles];
+}
 
 /** A small, repeatable hash of two integers to [0, 1). */
 export function hash2(x, y, seed = 0) {
@@ -167,7 +185,8 @@ export class Critters {
     this.tumbled = 0;
     this.shot = 0;
     this.exploded = 0;
-    this.events = [];  // this step's hits: { kind: 'bird' (the truck hit it, or a blast: `blast`) | 'weed' (the truck hit it) | 'weedBounce' (a tumbleweed off the ground or another), x, y, speed } (for sounds; tumbleweeds' only in sight)
+    this.solid = null; // (x, y, r, rocks) => what a tumbleweed there would be in ({ pen, nx, ny }), or null (Sandbox's plants: Extras.at)
+    this.events = [];  // this step's hits: { kind: 'bird' (the truck hit it, or a blast: `blast`) | 'weed' (the truck hit it) | 'weedBounce' (a tumbleweed off the ground or another), x, y, speed } (for sounds)
   }
 
   /** How many birds and tumbleweeds to keep about. */
@@ -180,6 +199,7 @@ export class Critters {
   /** Move them all left by dx and up by dy (the world moved: Endless's scrolling, a loop's repeat). */
   shift(dx, dy) {
     for (const A of [this.birds, this.weeds, this.feathers]) for (const o of A) { o.x -= dx; o.y -= dy; o.px -= dx; o.py -= dy; }
+    for (const e of this.events) { e.x -= dx; e.y -= dy; }
   }
 
   /**
@@ -226,7 +246,7 @@ export class Critters {
   spawnPoint(view, heading, anywhere = false) {
     const R = this.random, [vx, vy] = heading, sp = Math.hypot(vx, vy);
     // (at the start: anywhere in sight or just out of it, so they're not all bunched up just off screen)
-    if (anywhere) return [view.cx + (R() - 0.5) * 2 * (view.hw + 300), view.cy + (R() - 0.5) * 2 * view.hh * 1.3];
+    if (anywhere) return [view.cx + (R() - 0.5) * 2 * (view.hw + 420), view.cy + (R() - 0.5) * 2 * view.hh * 1.3];
     const out = 60 + 260 * R();
     if (sp > 2 && Math.abs(vy) > Math.abs(vx) * 1.5) {
       // going up or down: above or below the view
@@ -267,7 +287,10 @@ export class Critters {
       const y = h.y - 1;
       if (!sky(h.x, y - CRITTERS.weedRadius)) continue;   // (out in the open, under the sky)
       if (!anywhere && Math.abs(y - view.cy) < view.hh + 30 && Math.abs(x - view.cx) < view.hw + 30) continue;   // (never in sight)
-      if (near && Math.hypot(h.x - near[0], y - near[1]) < 200) continue;   // (at the start, not on the truck)
+      if (near && Math.abs(h.x - near[0]) < CRITTERS.weedStart) continue;   // (at the start, not where the truck drops in)
+      // (clear of the others, or they'd shove each other apart the moment they came in, and of rocks and plants)
+      if (this.weeds.some((w) => Math.hypot(w.x - h.x, w.y - y) < CRITTERS.weedGap)) continue;
+      if (this.solid?.(h.x, y, CRITTERS.weedRadius + 3, true)) continue;
       this.weeds.push({ x: h.x, y, px: h.x, py: y, vx: 0, vy: 0, rot: this.random() * 6, spin: 0, life: 0, cool: 0, still: 0, sleep: false, ground: true });
       return true;
     }
@@ -354,24 +377,23 @@ export class Critters {
         this.spawnBird(view, thin, heading, sky, true);
         if (at) this.birds = this.birds.filter((b, j) => j < n || Math.hypot(b.x - at[0], b.y - at[1]) > 160);
       }
-      for (let i = 0; i < 40 && this.weeds.length < this.wantWeeds; i++) this.spawnWeed(view, world, heading, sky, true, at);
+      for (let i = 0; i < 60 && this.weeds.length < this.wantWeeds; i++) this.spawnWeed(view, world, heading, sky, true, at);
     }
     if (this.birds.length < this.wantBirds && R() < 0.25) this.spawnBird(view, thin, heading, sky);
     if (this.weeds.length < this.wantWeeds && R() < 0.15) this.spawnWeed(view, world, heading, sky);
     // what hits: circles round the truck's chassis centre and its wheels (and how fast each moves)
-    const T = truck?.T, P = truck?.P;
-    const hitters = truck ? [0, 1, 2].map((p) => [T[p * 2], T[p * 2 + 1], T[p * 2] - P[p * 2], T[p * 2 + 1] - P[p * 2 + 1], p ? truck.wheelRadius + 6 : C.truckRadius]) : [];
-    if (!truck && wreck) {
-      // a wreck: its loose wheels, and its body (a circle round its middle)
-      const WT = wreck.T, WP = wreck.P;
-      for (const w of wreck.wheels) hitters.push([WT[w.p * 2], WT[w.p * 2 + 1], WT[w.p * 2] - WP[w.p * 2], WT[w.p * 2 + 1] - WP[w.p * 2 + 1], WRECK.wheelRadius + 6]);
+    const body = truck || wreck, hitters = [];
+    if (body) for (const c of truck ? truckCircles(truck.T, truck.wheelRadius - 1) : wreckCircles(wreck)) {
       let vx = 0, vy = 0;
-      for (const i of wreck.body) { vx += WT[i * 2] - WP[i * 2]; vy += WT[i * 2 + 1] - WP[i * 2 + 1]; }
-      const [cx, cy] = wreck.centre;
-      hitters.push([cx, cy, vx / wreck.body.length, vy / wreck.body.length, C.truckRadius * 0.8]);
+      for (const p of c.pts) { vx += body.T[p * 2] - body.P[p * 2]; vy += body.T[p * 2 + 1] - body.P[p * 2 + 1]; }
+      hitters.push([c.x, c.y, vx / c.pts.length, vy / c.pts.length, c.r]);
     }
-    const inView = (o) => Math.abs(o.x - view.cx) < view.hw + 60 && Math.abs(o.y - view.cy) < view.hh + 60;
-    const hitBy = (o, r) => hitters.find(([x, y, , , hr]) => (o.x - x) ** 2 + (o.y - y) ** 2 < (r + hr) ** 2);
+    // the one that's furthest into o, if any
+    const hitBy = (o, r) => {
+      let best = null, most = 0;
+      for (const h of hitters) { const in_ = r + h[4] - Math.hypot(o.x - h[0], o.y - h[1]); if (in_ > most) { most = in_; best = h; } }
+      return best;
+    };
 
     for (const b of this.birds) {
       b.life++;
@@ -436,11 +458,19 @@ export class Critters {
       const fall = w.vy;
       const n = Critters.move(w, world, w.vy > 3 ? C.weedBounce : 0, 0.004);
       w.ground = !!n;
-      if (n && fall > 2.5 && inView(w)) this.events.push({ kind: 'weedBounce', x: w.x, y: w.y, speed: fall });
+      if (n && fall > 2.5) this.events.push({ kind: 'weedBounce', x: w.x, y: w.y, speed: fall });
       // on the ground it rolls (turning as far as it goes along); in the air its spin soon dies away
       if (n) w.spin = w.vx / C.weedRadius; else w.spin = (w.spin || 0) * (1 - C.weedSpinAir);
       w.rot += w.spin;
       if (n && Math.hypot(w.vx, w.vy) < 0.02) { w.vx = 0; w.vy = 0; }
+      // a plant in the way: out of it, and bouncing off a little
+      const plant = this.solid?.(w.x, w.y, C.weedRadius);
+      if (plant) {
+        const vn = Math.min(0, w.vx * plant.nx + w.vy * plant.ny), ox = w.vx - (1 + C.weedBounce) * vn * plant.nx, oy = w.vy - (1 + C.weedBounce) * vn * plant.ny;
+        w.vx = plant.nx * plant.pen; w.vy = plant.ny * plant.pen;
+        Critters.move(w, world, 0, 0);
+        w.vx = ox; w.vy = oy;
+      }
       const h = hitBy(w, C.weedRadius);
       if (h) {
         // pushed out of the truck's way and given the speed it meets the truck with, bouncing off
@@ -456,7 +486,7 @@ export class Critters {
             w.vx += side * pop * 0.8 + vx * 0.5; w.vy = Math.min(w.vy, -pop * 0.9);
             w.spin = side * pop * 0.02;
           }
-          if (!w.cool && inView(w)) this.events.push({ kind: 'weed', x: w.x, y: w.y, speed: -vn });
+          if (!w.cool) this.events.push({ kind: 'weed', x: w.x, y: w.y, speed: -vn });
           if (!w.cool) this.tumbled++;
           w.cool = 12;
         }
@@ -489,7 +519,7 @@ export class Critters {
         o.vx = ox; o.vy = oy;
       }
       if (vn < 0) {
-        if (vn < -1.5 && inView(a)) this.events.push({ kind: 'weedBounce', x: a.x, y: a.y, speed: -vn });
+        if (vn < -1.5) this.events.push({ kind: 'weedBounce', x: a.x, y: a.y, speed: -vn });
         const k = -vn * (1 + (vn < -1 ? C.weedBounce : 0)) / (ma + mb);
         a.vx -= ma * k * nx; a.vy -= ma * k * ny; b.vx += mb * k * nx; b.vy += mb * k * ny;
       }

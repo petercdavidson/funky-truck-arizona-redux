@@ -79,6 +79,8 @@ function moveModeChoice(delta) {
  * A controller's menu highlight: move it to the nearest button in direction (dx, dy), measured
  * between button centres, preferring ones straight in line. With nothing highlighted, the first.
  */
+/** Screens whose buttons are a column of options with the way out below them, off to one side. */
+const OPTION_LISTS = new Set(['options', 'pauseOptions', 'cameraOptions', 'pauseCamera', 'padMap']);
 function moveMenuHighlight(dx, dy) {
   const list = navButtons(game.screen, game, renderer.tall);
   if (!list.length) return;
@@ -98,11 +100,14 @@ function moveMenuHighlight(dx, dy) {
   // Sandbox's settings: up off the top goes to Go!
   if (!best && dy < 0 && game.screen === 'sandbox') best = list.find((b) => b.action === 'sbGo') || null;
   if (!best) {
-    // Off the edge: wrap round to the furthest button the other way, in line if there's one.
+    // Off the edge: wrap round to the furthest button the other way, in line if there's one (on a
+    // list of options, up or down, the furthest whether it's in line or not: up from the top goes
+    // to the way out at the bottom).
+    const inLine = dy && OPTION_LISTS.has(game.screen) ? 0.1 : 2.5;
     for (const b of list) {
       const [x, y] = c(b);
       const along = (x - x0) * dx + (y - y0) * dy, across = Math.abs((x - x0) * dy - (y - y0) * dx);
-      const score = along + 2.5 * across;
+      const score = along + inLine * across;
       if (along < -2 && score < bestScore) { bestScore = score; best = b; }
     }
   }
@@ -151,7 +156,7 @@ function onKey(e, down) {
   const name = KEY_MAP[e.code];
   const wreckKey = (e.code === 'Delete' || e.code === 'Backspace') && game?.screen === 'playing';
   if (name || e.code === 'Escape' || PRESS_KEYS[e.code] || wreckKey) e.preventDefault();
-  if (down) setTouchMode(false);
+  if (down) { setTouchMode(false); renderer.padMode = false; }
   if (down && !e.repeat) {
     if (e.code === 'Escape') { escape(); return; }
     // the easter egg: outside 2006 Mode, the truck being driven is wrecked on the spot (in Classic
@@ -549,6 +554,7 @@ function pollGamepads() {
     const rx = p.axes[2] || 0;
     titleNudge ||= on('top') || on('jump') ? 'jump' : b(6) || rx < -0.5 ? 'back' : b(7) || rx > 0.5 ? 'forwards' : '';
   }
+  if (padHeld.size || Object.values(padKeys).some(Boolean)) renderer.padMode = true;
   if (pads.length) {
     if (startDown || selectDown || backDown || upDown || downDown || leftDown || rightDown || pauseDown) navInput = true;
     const inMenu = game.screen !== 'playing';
@@ -673,6 +679,24 @@ let retroDrawn = -Infinity, drawnScreen = '';
 // The frame rate (an option): frames drawn over the last half second, shown in the corner.
 const fpsBox = document.getElementById('fps');
 let fpsFrames = 0, fpsSince = 0;
+let fpsKey = '';
+/**
+ * Where the frame rate goes in the menus (the page's CSS: --fps-line, the line it's on): level
+ * with the title's version, or, where a button's in the way there, just under it.
+ */
+function placeFps() {
+  if (!game.showFps) return;
+  const line = renderer.versionLine, key = `${game.screen},${line.toFixed(1)},${viewKey},${fpsBox.textContent.length}`;
+  if (key === fpsKey) return;
+  fpsKey = key;
+  const top = canvas.getBoundingClientRect().top, box = fpsBox.getBoundingClientRect();
+  let y = line;
+  for (const b of navButtons(game.screen, game, renderer.tall)) {
+    const R = rectOf(b, game), [x0, y0] = renderer.fromMenu(R.x, R.y), [x1, y1] = renderer.fromMenu(R.x + R.w, R.y + R.h);
+    if (x0 < box.right + 2 && x1 > box.left - 2 && y0 < y + 4 && y1 > y - 12) y = Math.min(y1 + 14, canvas.clientHeight - 16);
+  }
+  document.documentElement.style.setProperty('--fps-line', `${Math.round(top + y)}px`);
+}
 function countFrame(now) {
   fpsBox.hidden = !game.showFps;
   if (!game.showFps) { fpsFrames = 0; fpsSince = now; return; }
@@ -758,6 +782,7 @@ function frame(now) {
     const t = !retro && ['playing', 'title', 'modes', 'garage'].includes(game.screen) ? Math.min(acc / DT, 1) : 1;
     renderer.draw(game, prev ? lerpView(prev, cur, t) : { ...cur, B: cur.B && lerpBattle(null, cur.B, 1) });
     placeView();
+    placeFps();
     countFrame(now);
   }
   const one = game.oneButtonActive ? '1' : '0', up = game.canUpright && game.screen === 'playing' ? '1' : '0';

@@ -20,6 +20,18 @@ export const SCRAPE_LIMIT = Math.ceil(1000 / 6);
 const SCRAPE_FADE = 70;
 const SCRAPE_REST = 35;
 
+/**
+ * How loud something at (x, y) is (0 to 1): in full anywhere in view, then fading with how far
+ * off the view's edge it is, to nothing at SOUND_FADE px (35 m, whatever the zoom). With no place
+ * (your own truck, the game's chimes), in full.
+ */
+export const SOUND_FADE = 900;
+export function loudness(game, x, y) {
+  if (x === undefined) return 1;
+  const z = game.zoom, off = (v, a, size) => Math.max(0, a - v, v - a - size);
+  const d = Math.hypot(off(x, game.camX, game.viewW * z), off(y, game.camY, game.viewH * z));
+  return d >= SOUND_FADE ? 0 : (1 - d / SOUND_FADE) ** 2;
+}
 
 export class SoundWatcher {
   constructor() { this.reset(); }
@@ -89,14 +101,16 @@ export class SoundWatcher {
     // Endless milestones, as each comes on screen.
     if (playing && game.milestone && game.milestone.n !== this.milestone) events.push({ type: game.milestone.sound || 'milestone' });
     // Battle Mode says what happened each step (missiles, explosions, pickups...).
-    if (game.battle) for (const e of game.battle.events) events.push(e);
+    // (those with a place are quieter out of view, and too far off, silent)
+    const placed = (e, x, y) => { const volume = loudness(game, x, y); if (volume > 0.01) events.push({ ...e, volume }); };
+    if (game.battle) for (const e of game.battle.events) placed(e, e.x, e.y);
     // Sandbox's critters: a bird hit by the truck or a missile's blast; tumbleweeds hit by the
     // truck, or bouncing off the ground or each other.
     if (playing && game.critters) {
       for (const e of game.critters.events) {
-        if (e.kind === 'bird') events.push({ type: 'bird', force: e.blast ? Math.max(0.7, Math.min(1, e.speed / 10)) : Math.min(1, e.speed / 10) });
-        if (e.kind === 'weed') events.push({ type: 'weed', force: Math.min(1, e.speed / 10) });
-        else if (e.kind === 'weedBounce') events.push({ type: 'weed', force: Math.min(0.6, e.speed / 12), soft: true });
+        if (e.kind === 'bird') placed({ type: 'bird', force: e.blast ? Math.max(0.7, Math.min(1, e.speed / 10)) : Math.min(1, e.speed / 10) }, e.x, e.y);
+        if (e.kind === 'weed') placed({ type: 'weed', force: Math.min(1, e.speed / 10) }, e.x, e.y);
+        else if (e.kind === 'weedBounce') placed({ type: 'weed', force: Math.min(0.6, e.speed / 12), soft: true }, e.x, e.y);
       }
     }
     this.milestone = game.milestone?.n ?? this.milestone;

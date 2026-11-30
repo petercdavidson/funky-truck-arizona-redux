@@ -7,6 +7,7 @@ const IMAGE_FILES = [
   'bg.jpg', 'tiles_rgb.jpg', 'tiles_alpha.png',
   'screen_help.png', 'screen_garage.png', 'screen_practice.png', 'screen_plain.png',
   'tumbleweed.png', 'missile.png',
+  'extra_rock.png', 'extra_bush.png', 'extra_cactus_0.png', 'extra_cactus_1.png', 'extra_cactus_2.png', // (made by tools/make-extras.mjs)
 ];
 
 function loadImage(url) {

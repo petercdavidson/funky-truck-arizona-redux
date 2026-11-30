@@ -102,7 +102,7 @@ export function circles(T, s) {
 }
 
 /** The average of a body's points (T, mirror sign s), in the world. */
-function middle(T, s) {
+export function middle(T, s) {
   let x = 0, y = 0;
   const n = T.length / 2;
   for (let i = 0; i < T.length; i += 2) { x += T[i]; y += T[i + 1]; }
@@ -110,7 +110,7 @@ function middle(T, s) {
 }
 
 /** Push every point of (T, P) within `radius` of (x, y) outwards, and a little up. */
-function blastPoints(T, P, s, x, y, radius, power) {
+export function blastPoints(T, P, s, x, y, radius, power) {
   for (let i = 0; i < T.length; i += 2) {
     const dx = s * T[i] - x, dy = T[i + 1] - y, d = Math.hypot(dx, dy);
     if (d >= radius) continue;
@@ -441,7 +441,7 @@ export class Battle {
     // the launcher on its roof (mirror back to the world)
     const x = -((T[6] + T[8]) / 2 + ux * 20 + uy * 30), y = (T[7] + T[9]) / 2 + uy * 20 - ux * 30;
     this.launch({ id: this.nextId++, owner: 'enemy', x, y, ang: Math.atan2(yy - 10 - y, yx - x), speed: BATTLE.enemyMissile.speed, life: BATTLE.enemyMissile.life, age: 0 }, ex, ey);
-    this.events.push({ type: 'enemyMissile' });
+    this.events.push({ type: 'enemyMissile', x, y });
   }
 
   /** Damage an enemy; it's wrecked when its health runs out. `show` puts its health bar up. */
@@ -466,7 +466,7 @@ export class Battle {
     if (g.endTimer === 0) g.score += points;
     const name = ['Takedown!', 'Double Takedown!', 'Triple Takedown!'][this.combo - 1] || `Takedown x${this.combo}!`;
     this.say(`${name}  +${points}`, true);
-    this.events.push({ type: 'takedown', combo: this.combo });
+    this.events.push({ type: 'takedown', combo: this.combo, x, y });
     const B = BATTLE.bigBlast;
     this.explode(x, y, { radius: B.radius, power: B.power, hurtEnemies: B.hurt, big: true });
   }
@@ -549,7 +549,7 @@ export class Battle {
         this.bit('spark', best.x, best.y, Math.cos(a) * sp, Math.sin(a) * sp - 1, 12 + this.random * 10);
       }
     }
-    if (impact > 2.5) this.events.push({ type: 'crunch', force: Math.min(1, impact / 12) });
+    if (impact > 2.5) this.events.push({ type: 'crunch', force: Math.min(1, impact / 12), x: best.x, y: best.y });
     // (Rivals only bump: they can't be wrecked.)
     if (A.you && !B.e.racer) this.ram(B, impact, best.nx, best.ny);
     else if (B.you && !A.e.racer) this.ram(A, impact, -best.nx, -best.ny);
@@ -612,8 +612,8 @@ export class Battle {
       const hits = (T, s) => circles(T, s).some((c) => Math.hypot(c.x - m.x, c.y - m.y) < c.r + 5);
       if (m.owner === 'you' && this.bots.some((e) => !e.wreck && hits(e.truck.T, e.s))) { this.blowMissile(m, m.x, m.y); continue; }
       if (m.owner === 'you' && g.critters?.flying.some((b) => Math.hypot(b.x - m.x, b.y - m.y) < 14)) { this.blowMissile(m, m.x, m.y); continue; }
-      // (and a tumbleweed in the way: it blows up on one, though it never aims for one)
-      if (g.critters?.weedAt(m.x, m.y, 4)) { this.blowMissile(m, m.x, m.y); continue; }
+      // (and a tumbleweed, or a plant, in the way: it blows up on one, though it never aims for one)
+      if (g.critters?.weedAt(m.x, m.y, 4) || g.extras?.at(m.x, m.y, 4)) { this.blowMissile(m, m.x, m.y); continue; }
       if (m.owner === 'enemy' && you && hits(you.T, 1)) { this.blowMissile(m, m.x, m.y); continue; }
       if (--m.life <= 0) { this.blowMissile(m, m.x, m.y, 0.6); continue; }
     }
@@ -644,7 +644,7 @@ export class Battle {
   explode(x, y, { radius, power, hurtEnemies = 0, hurtYou = 0, yours = false, big = false }) {
     const g = this.game;
     this.blasts.push({ x, y, r: radius, age: 0, life: big ? 42 : 30, big });
-    this.events.push({ type: 'boom', big });
+    this.events.push({ type: 'boom', big, x, y });
     for (let n = 0; n < (big ? 16 : 10); n++) {
       const a = -PI / 2 + (this.random - 0.5) * 2.6, sp = 2 + this.random * (big ? 6 : 4.5);
       this.bit('dirt', x, y, Math.cos(a) * sp, Math.sin(a) * sp, 40 + this.random * 25);
@@ -652,6 +652,7 @@ export class Battle {
     for (let n = 0; n < (big ? 10 : 6); n++) this.bit('smoke', x + (this.random - 0.5) * radius * 0.5, y + (this.random - 0.5) * radius * 0.4, (this.random - 0.5) * 1.5, -0.4 - this.random * 0.6, 60 + this.random * 30);
     const you = g.wreck ? null : g.truck;
     const birds = g.critters?.blast(x, y, radius, power, yours) || 0;
+    g.extras?.blast(x, y, radius, power);
     if (you) blastPoints(you.T, you.P, 1, x, y, radius, power * (yours ? 0.6 : 1));
     if (g.wreck) blastPoints(g.wreck.T, g.wreck.P, 1, x, y, radius, power);
     for (const e of this.bots) {
@@ -705,7 +706,8 @@ export class Battle {
       if (x < left) {
         // It got past you (or you got past it).
         this.passed++;
-        if (g.endTimer === 0 && g.screen === 'playing') { g.score += BATTLE.points.pass; this.say(`Passed!  +${BATTLE.points.pass}`); }
+        // (the points are paid with no callout)
+        if (g.endTimer === 0 && g.screen === 'playing') { g.score += BATTLE.points.pass; }
         return false;
       }
       return true;
@@ -724,7 +726,7 @@ export class Battle {
       if (e.wreck) { move(e.wreck.T); move(e.wreck.P); }
       e.best -= e.s * dx;
     }
-    for (const list of [this.missiles, this.blasts, this.bits]) for (const o of list) { o.x -= dx; o.y -= dy; }
+    for (const list of [this.missiles, this.blasts, this.bits, this.events]) for (const o of list) if (o.x !== undefined) { o.x -= dx; o.y -= dy; }
     for (const o of this.bits) { o.px -= dx; o.py -= dy; }
   }
 

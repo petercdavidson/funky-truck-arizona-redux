@@ -6,6 +6,7 @@
 
 import { validPadMap, assignPad, defaultPadMap } from './pad.js';
 import { Critters, CRITTERS } from './critters.js';
+import { Extras } from './extras.js';
 import { buildGrammar, EndlessCourse, ENDLESS_WIDTH, ENDLESS_SHIFT, flatGrammar, battlefieldGrammar } from './endless.js';
 import { TrickTracker } from './tricks.js';
 import { Wreck } from './wreck.js';
@@ -64,8 +65,11 @@ function near(a, b, c, d) { // s849
 }
 
 export class CollisionWorld {
-  /** `ceiling` false leaves out the invisible wall along the top of the level (outside Classic). */
-  constructor(level, table, wheelRadius, { ceiling = true } = {}) {
+  /**
+   * `ceiling` false leaves out the invisible wall along the top of the level (outside Classic).
+   * `lines`: more to collide with, Sandbox's rocks (Extras.lines; nothing else has any).
+   */
+  constructor(level, table, wheelRadius, { ceiling = true, lines = [] } = {}) {
     this.cell = 20;                    // V151
     this.offset = wheelRadius - 1;     // B7B1
     this.segs = [];                    // H77: {x1,y1,x2,y2,nx,ny,type}
@@ -81,7 +85,32 @@ export class CollisionWorld {
     this.segs.push({ x1: B, y1: H * TILE, x2: B, y2: 0, nx: 1, ny: 0, type: 1, wall: true });
     this.segs.push({ x1: W * TILE - B, y1: 0, x2: W * TILE - B, y2: H * TILE, nx: -1, ny: 0, type: 1, wall: true });
     if (ceiling) this.segs.push({ x1: 0, y1: B, x2: W * TILE, y2: B, nx: 0, ny: 1, type: 1 });
+    for (const line of lines) this.addLine(line);
     this.buildGrid();
+  }
+
+  /**
+   * A convex line ([[x, y], ...], running as ground does: the open side on its right), pushed out
+   * by the offset and rounded at its corners, so what goes over it rolls round them.
+   */
+  addLine(line) {
+    const B = this.offset, out = [];
+    let last = null;
+    for (let i = 0; i + 1 < line.length; i++) {
+      const [ax, ay] = line[i], [bx, by] = line[i + 1], n = normal(ax, ay, bx, by), a = Math.atan2(n[1], n[0]);
+      if (last !== null) {
+        const turn = Truck.wrap(a - last), k = Math.ceil(Math.abs(turn) / 0.26);
+        for (let j = 1; j < k; j++) out.push([ax + Math.cos(last + turn * j / k) * B, ay + Math.sin(last + turn * j / k) * B]);
+      }
+      out.push([ax + n[0] * B, ay + n[1] * B], [bx + n[0] * B, by + n[1] * B]);
+      last = a;
+    }
+    for (let i = 0; i + 1 < out.length; i++) {
+      const [x1, y1] = out[i], [x2, y2] = out[i + 1];
+      if (Math.hypot(x2 - x1, y2 - y1) < 1e-6) continue;
+      const n = normal(x1, y1, x2, y2);
+      this.segs.push({ x1, y1, x2, y2, nx: n[0], ny: n[1], type: 0 });
+    }
   }
 
   // i0c3: offset each tile segment along its normal, then join its ends with neighbouring segments.
@@ -764,6 +793,7 @@ export class Game {
     this.bestEndless = validCount(this.store.get('bestEndless'));
     this.battle = null;               // Sandbox's cars and missiles (battle.js)
     this.critters = null;             // Sandbox's birds and tumbleweeds (critters.js)
+    this.extras = null;               // Sandbox's rocks, cactuses and bushes (extras.js)
     // Sandbox Mode's settings (sandbox.js): which choice of each.
     // The Stage Editor's stages (stages.js), and the one picked on the Load Stage screen. (Before
     // Sandbox's settings: its tracks include them.)
@@ -1235,7 +1265,7 @@ export class Game {
   beginRun(firstLevel) { // H5D52
     if (this.mode !== 'trial') { this.ghost = null; this.ghostT = null; this.split = null; }
     this.stuntSaved = false; this.stuntResult = null;
-    this.battle = null; this.critters = null;
+    this.battle = null; this.critters = null; this.extras = null;
     // Nothing done in Sandbox counts towards the High Scores screen.
     this.stats = this.mode === 'sandbox' ? emptyStats() : this.realStats;
     if (this.mode === 'campaign' || (this.mode === 'trial' && this.track === TRIAL_ALL)) { this.lastLevel = this.data.levels.length - 1; this.level = 0; }
@@ -1247,7 +1277,14 @@ export class Game {
   }
 
   makeWorld(radius = this.truck.wheelRadius) {
-    return new CollisionWorld(this.levelData, this.tileTable, radius, { ceiling: !!this.rules.ceiling });
+    return new CollisionWorld(this.levelData, this.tileTable, radius, { ceiling: !!this.rules.ceiling, lines: this.extras?.lines });
+  }
+
+  /** Make the collision worlds again (the course has scrolled, or the rocks have changed). */
+  remakeWorlds() {
+    this.world = this.makeWorld(); this.thin = null; this.weedW = null;
+    // A wreck tumbling across the change goes on in the new world.
+    if (this.wreck) { this.wreck.wheelWorld = this.world; this.wreck.thinWorld = this.thinWorld; }
   }
 
   /**
@@ -1261,6 +1298,7 @@ export class Game {
   }
 
   startStage() { // u8a62
+    this.extras = null;
     this.world = this.makeWorld(); this.thin = null; this.weedW = null;
     this.wreck = null; this.selfWrecked = false;
     this.stuck = 0; this.canUpright = false; this.righting = 0; this.airSteps = 0; this.auto = null;
@@ -1298,6 +1336,8 @@ export class Game {
       // (their own random numbers, seeded from the game's: they never change what else happens)
       let seed = Math.floor(this.random() * 2147483646) + 1;
       this.critters = new Critters(() => (seed = (seed * 16807) % 2147483647) / 2147483647);
+      this.extras = new Extras(this);
+      this.critters.solid = (x, y, r, rocks) => this.extras.at(x, y, r, rocks);
       this.sbSeen = {};
       this.ticker = `Sandbox  ·  ${this.onCourse ? this.courseName : this.stageName(this.level)}`;
       applySandbox(this);
@@ -1396,9 +1436,8 @@ export class Game {
   scrollWorld(n) {
     if (n > 0) this.course.scroll(n); else this.course.scrollBack(-n);
     this.shiftWorld(n * TILE, 0);
-    this.world = this.makeWorld(); this.thin = null; this.weedW = null;
-    // A wreck tumbling across the scroll goes on in the new world.
-    if (this.wreck) { this.wreck.wheelWorld = this.world; this.wreck.thinWorld = this.thinWorld; }
+    this.extras?.fill();
+    this.remakeWorlds();
   }
 
   /**
@@ -1440,6 +1479,7 @@ export class Game {
     for (const d of this.dirt) { d.x -= dx; d.y -= dy; }
     if (this.battle) this.battle.shift(dx, dy);
     if (this.critters) this.critters.shift(dx, dy);
+    if (this.extras) this.extras.shift(dx, dy);
     this.camX -= dx; this.camY -= dy;
     if (this.lastFocus) { this.lastFocus[0] -= dx; this.lastFocus[1] -= dy; }
     // How far everything has moved in all (the backdrop moves by where the camera really is).
@@ -2067,6 +2107,7 @@ export class Game {
         // Boosting counts as landing (the speedometer, altimeter, camera and clock start): taking
         // off straight from the drop in at the start shouldn't leave them waiting for a landing.
         if (this.battle?.boosting && !this.landed) { this.landed = true; this.airSteps = 0; }
+        if (this.extras) this.extras.step();
         if (this.critters) this.stepCritters();
         if (this.mode === 'sandbox') { stepTraffic(this); if (this.landed && this.endTimer === 0 && !this.wreck) this.clock++; }
         if (this.mode === 'sandbox') this.sandboxStats();

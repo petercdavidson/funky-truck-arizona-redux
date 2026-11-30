@@ -56,6 +56,17 @@ npm dependencies. Keep it that way unless there's a strong reason to change.
   every mode but 2006 Mode, with the moon, in its real phase: `moonPhase`, `moonShadow`). The same `game.height` (metres above the start) drives
   the plane steering (`HOLD_HEADING`, `Truck.holdTurn`) and the engine's fade (`engineVolume`). Sandbox's own records (`sb*` in stats.js) go
   straight into the saved stats (`Game.sandboxStats`), shown on the Sandbox menu's Stats screen (`sandboxStats`).
+- `src/extras.js` (no DOM): Sandbox's Terrain Extras (`game.extras`, off by default): rocks, cactuses and
+  bushes. Placed by a hash of the track's columns (no random numbers, so the same every time; the same in
+  every repeat of a looping track, which relies on it). Rocks are outlines in the collision worlds
+  (`CollisionWorld`'s `lines`, `Game.remakeWorlds` when they change); no other mode has any. Plants
+  are rooted until strained past their `strength` (they push trucks back, so they do change the
+  truck), then `Loose`: rigid Verlet bodies that never move a truck (when they did, they piled up and
+  got it stuck: check changes with the autopilot test in `tests/extras.test.mjs`). Standing ones are
+  drawn behind the tiles. The shrunk art (`assets/extra_*.png`) and `src/extra-shapes.js` are made by
+  `tools/make-extras.mjs` from full-size art that isn't in the repo (`assets/terrain-extras/`).
+- Sounds with a place (`x`, `y` on Battle's and the critters' events) fade with how far out of view
+  they are (`loudness` in sound-events.js): give a new one its place, unless it's your own truck's.
 - `src/sandbox.js` (no DOM): Sandbox Mode's settings (`funkytruck.sandbox`, choice indices; track 0
   is Endless, then the stages, then the stunt tracks, then Flat and Battlefield (`SANDBOX_GEN`: Endless's
   generator with `flatGrammar` / `battlefieldGrammar` in endless.js), then custom stages; settings with an

@@ -13,7 +13,7 @@
 // SoundWatcher (sound-events.js) decides when cues happen; this file decides how they sound.
 
 export const CUES = ['start', 'land', 'bump', 'flip', 'trick', 'flipCount', 'milestone', 'stage', 'win', 'wreck', 'click', 'boing',
-  'missile', 'enemyMissile', 'boom', 'crunch', 'weed', 'bird', 'pickup', 'jump', 'boost', 'takedown', 'wave', 'count', 'go'];
+  'missile', 'enemyMissile', 'boom', 'crunch', 'weed', 'plant', 'bird', 'pickup', 'jump', 'boost', 'takedown', 'wave', 'count', 'go'];
 
 
 const note = (n) => 440 * Math.pow(2, (n - 69) / 12); // MIDI note number -> Hz
@@ -211,6 +211,20 @@ const SET = {
     for (let i = 0; i < 3 + Math.round(3 * force); i++) noise(k, { t: Math.random() * 0.12, dur: 0.018, gain: 0.07 * g, type: 'bandpass', f: 2500 + Math.random() * 3000, Q: 4, attack: 0.001 });
     tone(k, { f: 150 + Math.random() * 30, f2: 70, dur: 0.09, gain: 0.07 * g, attack: 0.003 });
   },
+  /**
+   * A cactus hit: a fleshy thunk with a little crunch (`soft`: a bush, mostly rustle). `uprooted`:
+   * and it comes out, roots tearing and dirt scattering.
+   */
+  plant(k, { force = 0.5, soft = false, uprooted = false } = {}) {
+    const g = 0.4 + 0.6 * force, p = 0.9 + Math.random() * 0.2;
+    if (!soft) {
+      tone(k, { type: 'triangle', f: 210 * p, f2: 75, dur: 0.16, gain: 0.3 * g, attack: 0.002 });
+      noise(k, { dur: 0.1, gain: 0.2 * g, type: 'bandpass', f: 900 * p, f2: 400, Q: 1.5, attack: 0.002 });
+    } else SET.weed(k, { force });
+    if (!uprooted) return;
+    for (let i = 0; i < 5; i++) noise(k, { t: 0.02 + i * 0.035 + Math.random() * 0.02, dur: 0.035, gain: (soft ? 0.09 : 0.15) * g, type: 'bandpass', f: 500 + Math.random() * 900, Q: 2.5, attack: 0.001 });
+    noise(k, { t: 0.1, dur: 0.45, gain: 0.09 * g, type: 'lowpass', f: 1600, f2: 350 });
+  },
   /** A bird hit by the truck or a missile: the recorded clip (assets/audio/bird-hit.wav), a little higher or lower each time. */
   bird(k, { force = 0.6 } = {}) {
     const buf = k.samples?.birdHit;
@@ -399,11 +413,22 @@ export class Sound {
     if (!this.enabled) { this.stopEngine(); this.stopScrape(); this.stopBoost(); }
   }
 
-  /** Play a one-shot cue. `force` plays it even with sound switched off (for the preview page). */
+  /**
+   * Play a one-shot cue, quieter by `opts.volume` (0 to 1) if there is one. `force` plays it even with sound switched off (for the preview page).
+   */
   play(cue, opts = {}, force = false) {
     if ((!this.enabled && !force) || !this.ready) return;
     const fn = SET[cue];
-    if (fn) fn(this.kit, opts);
+    if (!fn) return;
+    const { volume = 1 } = opts;
+    if (volume >= 1) { fn(this.kit, opts); return; }
+    if (volume <= 0) return;
+    const out = this.ctx.createGain();
+    out.gain.value = volume;
+    out.connect(this.kit.out);
+    fn({ ...this.kit, out }, opts);
+    // (long enough for any cue to have finished)
+    setTimeout(() => out.disconnect(), 4000);
   }
 
   /** Keep the engine voice in step with the truck: { on, throttle, speed, airborne }. */

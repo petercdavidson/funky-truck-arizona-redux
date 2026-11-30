@@ -36,6 +36,8 @@ export const SANDBOX_ROWS = [
     info: 'Trucks coming at you, firing missiles of their own. Take them out with your missiles, by ramming them, or by landing on them (a stomp). Their missiles can\'t wreck you (Sandbox has no damage) and you can shoot them down. Your missiles go for enemy cars first, then rival cars, then birds.' },
   { key: 'birds', name: 'Birds', choices: [[0, 'None'], [8, 'A Few'], [18, 'Lots'], [40, 'Flocks']], dflt: 1 },
   { key: 'weeds', name: 'Tumbleweeds', choices: [[0, 'None'], [3, 'A Few'], [8, 'Lots'], [20, 'Loads']], dflt: 1 },
+  { key: 'extras', name: 'Terrain Extras', choices: [[0, 'None'], [0.15, 'A Few'], [1, 'Lots']], dflt: 0,
+    info: 'Rocks, cactuses and bushes standing on the ground. Rocks are part of the ground: drive over them. Cactuses and bushes are rooted: hit one too gently and it stops you, hard enough and it comes out and goes flying. A bush gives way to a push, the tallest cactus needs a run at it, and missiles uproot them all. They stand in the same places every time.' },
   { key: 'autopilot', name: 'Autopilot', choices: [['off', 'Off'], ['level', 'Land Level'], ['cruise', 'Cruise'], ['drive', 'Drive Itself']], dflt: 0,
     info: 'Land Level tilts the truck in the air so it lands on its wheels. Cruise does that and holds the gas down for you. Drive Itself drives as the rival cars do: it leans to keep its nose down on climbs, backs up for a run-up when it\'s stuck, and turns itself back over. Whatever you press takes over that much of it.' },
   { key: 'slow', name: 'Slow Motion', choices: [[1, 'Off'], [0.5, 'Half'], [0.25, 'Quarter']], dflt: 0 },
@@ -89,6 +91,7 @@ export function applySandbox(game) {
   t.springK = v('springs');
   if (game.wreck) game.wreck.gravity = t.gravity;
   game.critters?.setCounts(v('birds'), v('weeds'));
+  game.extras?.set(v('extras'));
   const b = game.battle;
   if (!b) return;
   Object.assign(b.tune, sandboxTune(v));

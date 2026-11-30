@@ -366,6 +366,12 @@ export class Wreck {
     return Math.hypot(x, y) / this.body.length;
   }
 
+  /** The body as two circles along it, as Battle's `circles` has a truck's: { x, y, r, pts }. */
+  get bodyCircles() {
+    const { x, y, ang } = Wreck.bodyPose(this.T, this.body, this.shape), c = Math.cos(ang), s = Math.sin(ang);
+    return [9, 43].map((u) => ({ x: x + u * c + 8 * s, y: y + u * s - 8 * c, r: 19, pts: this.body }));
+  }
+
   get centre() {
     let x = 0, y = 0;
     for (const i of this.body) { x += this.T[i * 2]; y += this.T[i * 2 + 1]; }

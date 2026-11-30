@@ -218,10 +218,9 @@ export function battleHud(r, game) {
     r.text(c.text, 0, -10, { size: 19, font: HUD_FONT, weight: '900', color: c.gold ? GOLD : '#fff' });
     ctx.restore();
   }
-  // The keys, for the first few seconds (touch screens have labelled buttons).
-  if (!r.touchMode && b.steps < 560) {
+  // The keys, with a keyboard (touch screens have labelled buttons).
+  if (!r.touchMode && !r.padMode && !game.soundBlocked) {
     ctx.save();
-    ctx.globalAlpha = Math.min(1, (560 - b.steps) / 60);
     r.text('Z jump  ·  X fire a missile  ·  C or Shift boost', r.viewW / 2, r.viewH - 34, { size: 13, weight: '700', color: 'rgba(255,255,255,0.85)' });
     ctx.restore();
   }

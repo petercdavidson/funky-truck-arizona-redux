@@ -8,11 +8,12 @@ import { HUD_FONT, TITLE_FONT, BODY_PAINTS, tileImage } from './assets.js';
 import { TRICK } from './tricks.js';
 import { VERSION, BUILD } from './version.js';
 import { Wreck } from './wreck.js';
+import { EXTRA_SHAPES } from './extra-shapes.js';
 import { TRIAL_ALL, TRIAL_STUNTS, formatTime, formatGap } from './trial.js';
 import { battleBack, battleFront, battleHud } from './render-battle.js';
 import { circles } from './battle.js';
 import { PAD_ACTIONS, padName } from './pad.js';
-import { cloudsNear, CRITTERS, skyAt, SKY, hash2, moonPhase, moonShadow } from './critters.js';
+import { cloudsNear, CRITTERS, truckCircles, wreckCircles, skyAt, SKY, hash2, moonPhase, moonShadow } from './critters.js';
 
 /**
  * Sandbox's layers of clouds, farthest first: each moves past at `depth` of the world's speed
@@ -330,9 +331,9 @@ function pickRect(g, i, tall, screen) {
 /** Sandbox's settings (all of them before a run, those that can change during one in Tweaks). */
 const sandboxRows = (tweaks) => SANDBOX_ROWS.filter((row) => !tweaks || row.live !== false);
 /** Where setting row i goes: its label on the left, then a - button, the value and a + button. */
-const SB_PER_COL = 8;
-const sbRow = (i, tall) => (tall ? { x: 20, y: 70 + 40 * i, w: 320, h: 34, lw: 136, bw: 38 }
-  : { x: i < SB_PER_COL ? 28 : 302, y: 66 + 32 * (i % SB_PER_COL), w: 246, h: 27, lw: 104, bw: 26 });
+const SB_PER_COL = 9, SB_TALL = 36;
+const sbRow = (i, tall) => (tall ? { x: 20, y: 70 + SB_TALL * i, w: 320, h: 32, lw: 136, bw: 38 }
+  : { x: i < SB_PER_COL ? 28 : 302, y: 64 + 29.5 * (i % SB_PER_COL), w: 246, h: 25.5, lw: 104, bw: 26 });
 /** A setting row's (i) button, at the right of its label (the settings with an `info` note). */
 // (a tall screen's is drawn smaller than it is to tap: big enough for a finger)
 const sbInfo = (R, tall) => { const d = tall ? 30 : 18; return r(R.x + R.lw - d - (tall ? 4 : 5), R.y + (R.h - d) / 2, d, d); };
@@ -361,7 +362,7 @@ function sandboxButtons(tall, tweaks, extra = {}) {
   // An open (i) note's OK
   picks.push({ rect: sbInfoOk(tall), label: 'OK', action: 'sbPickClose', picker: true, show: (g) => !!g.sandboxInfo, ...(tall ? T_BIG : {}) });
   picks.push({ rect: r(0, 0, tall ? TALL_W : STAGE_W, 1000), action: 'sbPickClose', picker: true, noHover: true });
-  const y = tall ? 70 + 40 * rows.length + 14 : 334;
+  const y = tall ? 70 + SB_TALL * rows.length + 8 : 336;
   const big = tall ? T_BIG : {};
   const bottom = tweaks
     ? [{ rect: tall ? r(30, y, 145, 40) : r(170, y, 110, 26), label: 'Reset', action: 'sbReset', ...big },
@@ -413,7 +414,7 @@ export const BUTTONS = {
 };
 
 export const TALL_W = 360;
-export const TALL_H = { title: 680, modes: 680, classicSelect: 600, stats: 800, options: 670, padMap: 640, pauseOptions: 620, cameraOptions: 620, pauseCamera: 620, help: 560, garage: 580, trialSelect: 620, sandbox: 760, sandboxStats: 680, sandboxTweaks: 720, stageEditor: 480, stageLoad: 620, paused: 460, gameOver: 330 };
+export const TALL_H = { title: 680, modes: 680, classicSelect: 600, stats: 800, options: 670, padMap: 640, pauseOptions: 620, cameraOptions: 620, pauseCamera: 620, help: 560, garage: 580, trialSelect: 620, sandbox: 764, sandboxStats: 680, sandboxTweaks: 728, stageEditor: 480, stageLoad: 620, paused: 460, gameOver: 330 };
 /** The tall layouts are used once the view is at least this tall (in stage units, 576 across). */
 export const TALL_FROM = 576;
 const T_BIG = { size: 15 }, T_SMALL = { small: true, size: 12.5 };
@@ -597,6 +598,8 @@ export function statsColumns(game) {
 }
 
 /** Where the title screen's truck is drawn: its resting point (288, 170) goes to (x, y), scaled by k. */
+/** The title screen's version: the top of its line, and its size. */
+const VERSION_AT = { wide: { y: 430, size: 12 }, tall: { y: 656, size: 14 } };
 export const TITLE_TRUCK = { wide: { x: STAGE_W / 2, y: 218, k: 1 }, tall: { x: TALL_W / 2, y: 212, k: 1.15 } };
 
 // ---------------------------------------------------------------------------------------------
@@ -610,6 +613,7 @@ export class Renderer {
     this.offX = 0; this.offY = 0;
     this.hover = null;
     this.touchMode = false;
+    this.padMode = false;    // driving with a controller (no keyboard reminders)
     this.confetti = [];      // Endless milestones' confetti: { x, y, vx, vy, rot, spin, color, life }
     this.confettiFor = 0;    // the milestone it was thrown for
     this.lastDraw = 0;
@@ -680,6 +684,16 @@ export class Renderer {
     const k = this.menuK, P = this.page;
     const sx = (x - P.w / 2) * k + this.viewW / 2, sy = (y - P.h / 2) * k + this.viewH / 2;
     return [(sx * this.scale + this.offX) * this.cssPerDevice, (sy * this.scale + this.offY) * this.cssPerDevice];
+  }
+
+  /**
+   * The line the title screen's version is on: its baseline, in canvas CSS px down (whichever
+   * screen this is). The frame rate in the menus is no lower, clear of a phone's rounded corners.
+   */
+  get versionLine() {
+    const tall = this.viewH >= TALL_FROM, w = tall ? TALL_W : STAGE_W, h = tall ? TALL_H.title : STAGE_H;
+    const k = Math.min(this.viewW / w, this.viewH / h), V = tall ? VERSION_AT.tall : VERSION_AT.wide;
+    return (((V.y + V.size * 0.72) - h / 2) * k + this.viewH / 2) * this.scale * this.cssPerDevice;
   }
 
   /** Where the button for `action` on the current screen is, in canvas CSS pixels (for tests). */
@@ -1014,6 +1028,24 @@ export class Renderer {
     ctx.restore();
   }
 
+  /**
+   * The menus' backdrop, stretched over the whole window: as with `backdrop`, scaled once into a
+   * canvas the size of the screen and copied from there (scaling it smoothly every frame was most
+   * of what a menu cost to draw).
+   */
+  menuBackdrop() {
+    const { width: w, height: h } = this.canvas, c = (this.menuBg ||= document.createElement('canvas'));
+    if (!w || !h) return;
+    if (c.width !== w || c.height !== h) {
+      c.width = w; c.height = h;
+      const g = c.getContext('2d');
+      g.imageSmoothingEnabled = true;
+      g.imageSmoothingQuality = 'high';
+      g.drawImage(this.a.images['screen_plain.png'], 0, 0, w, h);
+    }
+    this.ctx.drawImage(c, 0, 0);
+  }
+
   world(game, v) {
     const ctx = this.ctx;
     this.backdrop(game, v);
@@ -1022,13 +1054,18 @@ export class Renderer {
     // (Sandbox's clouds: none from the ground; they come in as you climb, and stop at the top of the weather)
     const cloudFade = game.mode === 'sandbox' && !game.rules.retro ? skyAt((game.height || 0) / 1000).clouds : 0;
     if (cloudFade > 0) this.clouds(game, v, zoom, cloudFade);
+    const inWorld = () => {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, this.viewW, this.viewH);
+      ctx.clip();
+      ctx.scale(1 / zoom, 1 / zoom);
+      ctx.translate(-v.camX, -v.camY);
+    };
+    // (rocks and rooted plants stand behind the ground, so it covers their feet)
+    if (game.extras) { inWorld(); this.standing(game, v, zoom); ctx.restore(); }
     this.tiles(game.levelData, v.camX, v.camY, zoom, game.mode === 'custom' || !!game.sandboxCustom);
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(0, 0, this.viewW, this.viewH);
-    ctx.clip();
-    ctx.scale(1 / zoom, 1 / zoom);
-    ctx.translate(-v.camX, -v.camY);
+    inWorld();
     for (const d of game.dirt) {
       if (d.life === 0) continue;
       const f = this.a.sprites.dirt[d.frame];
@@ -1046,6 +1083,7 @@ export class Renderer {
       this.shaded(shade, () => this.truck(v.G, rot, rot, game.look));
       ctx.restore();
     }
+    if (game.extras) this.uprooted(game, v, zoom);
     if (game.critters) this.critters(game.critters, v.t ?? 1);
     if (game.battle) battleBack(this, game, v);
     if (game.wreck && v.W) this.shaded(shade, () => this.wreck(game.wreck, v.W, game.look));
@@ -1313,6 +1351,34 @@ export class Renderer {
     }
   }
 
+  /** One of Sandbox's terrain extras, its foot at (x, y), turned by `ang`. */
+  extra({ kind, size, flip }, x, y, ang) {
+    const ctx = this.ctx, img = this.a.images[`extra_${kind}.png`], { w, h } = EXTRA_SHAPES[kind];
+    if (!img) return;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(ang);
+    ctx.scale(flip ? -size : size, size);
+    ctx.drawImage(img, -w / 2, -h, w, h);
+    ctx.restore();
+  }
+
+  /** Sandbox's rocks and rooted plants in view (a plant that's been hit leans and sways). */
+  standing(game, v, zoom) {
+    const x0 = v.camX - 80, x1 = v.camX + this.viewW * zoom + 80;
+    for (const e of game.extras.standing) if (e.x > x0 && e.x < x1) this.extra(e, e.x, e.y, e.ang + e.lean);
+  }
+
+  /** Sandbox's uprooted plants in view, between their last two steps. */
+  uprooted(game, v, zoom) {
+    const t = v.t ?? 1, x0 = v.camX - 160, x1 = v.camX + this.viewW * zoom + 160;
+    for (const l of game.extras.loose) {
+      if (l.T[0] < x0 || l.T[0] > x1) continue;
+      const p = Wreck.bodyPose(l.T.map((c, i) => l.D[i] + (c - l.D[i]) * t), l.ids, l.shape);
+      this.extra(l, p.x, p.y, p.ang);
+    }
+  }
+
   /** Sandbox's birds (flapping, or knocked tumbling), tumbleweeds and loose feathers. */
   critters(C, t = 1) {
     const ctx = this.ctx;
@@ -1480,7 +1546,8 @@ export class Renderer {
       this.meter('speed', speedoShare(game.speedKmh), y, formatSpeed(game.speedKmh, game.imperial), mach);
     }
     // ...and the altimeter, while the ground under the truck is out of sight below.
-    if (game.altitude != null && (game.screen === 'playing' || game.screen === 'paused')) {
+    // (paused too, and in the pause menu's own menus)
+    if (game.altitude != null && game.screen !== 'gameOver') {
       const ya = y + (this.hudW < 420 ? 50 + (!game.rules.retro && formatMach(game.speedKmh, game.height) ? 14 : 0) : 36);
       this.text('altitude', 13.1, ya + 13, { size: 15, font: HUD_FONT, weight: '800', align: 'left', baseline: 'alphabetic' });
       this.text(`▼ ${formatHeight(game.altitude, game.imperial)}`, 13.1, ya + 29, { size: 12.85, font: HUD_FONT, weight: '800', align: 'left', baseline: 'alphabetic', color: 'rgba(255,255,255,0.9)' });
@@ -1587,13 +1654,13 @@ export class Renderer {
       this.text('ARIZONA', 336, 98, { size: 34, ...big, align: 'right' });
       redux(306, 140, 26);
       this.buttons('title', game);
-      this.text(version, TALL_W - 8, 656, { ...small, size: 14 });
+      this.text(version, TALL_W - 8, VERSION_AT.tall.y, { ...small, size: VERSION_AT.tall.size });
     } else {
       this.text('funky truck', STAGE_W / 2, 18, { size: 62, ...big });
       this.text('ARIZONA', 486, 88, { size: 38, ...big, align: 'right' });
       redux(476, 130, 28);
       this.buttons('title', game);
-      this.text(version, STAGE_W - 8, 430, small);
+      this.text(version, STAGE_W - 8, VERSION_AT.wide.y, { ...small, size: VERSION_AT.wide.size });
     }
     this.showTruck(game, v, P.x, P.y, P.k);
   }
@@ -1949,6 +2016,19 @@ export class Renderer {
       ring(s * px, py, R, 'rgba(255, 90, 90, 0.9)');
     }
     if (game.critters) this.critterHitboxes(game, v, ring, dot);
+    if (game.extras) {
+      // Rocks' outlines (ground, as any), and plants' (pink: what trucks and missiles hit)
+      ctx.setLineDash([]);
+      const outline = (pts, colour, close) => {
+        ctx.strokeStyle = colour; ctx.beginPath();
+        pts.forEach((p, i) => (i ? ctx.lineTo(...p) : ctx.moveTo(...p)));
+        if (close) ctx.closePath();
+        ctx.stroke();
+      };
+      for (const line of game.extras.lines) outline(line.slice(1, -1), 'rgba(255, 150, 40, 0.95)');
+      for (const e of game.extras.standing) if (e.kind !== 'rock') outline(e.pts, 'rgba(255, 110, 230, 0.9)', true);
+      for (const l of game.extras.loose) outline(l.pts.map(([x, y], i) => [x + (l.D[i * 2] - x) * (1 - (v.t ?? 1)), y + (l.D[i * 2 + 1] - y) * (1 - (v.t ?? 1))]), 'rgba(255, 110, 230, 0.9)', true);
+    }
     ctx.restore();
   }
 
@@ -1962,10 +2042,8 @@ export class Renderer {
     const ctx = this.ctx, C = game.critters, z = game.zoom, t = v.t ?? 1, HIT = 'rgba(255, 110, 230, 0.9)', GROUND = 'rgba(255, 240, 90, 0.95)';
     const at = (o) => [o.px == null ? o.x : o.px + (o.x - o.px) * t, o.py == null ? o.y : o.py + (o.y - o.py) * t];
     ctx.lineWidth = 1.5 * z;
-    if (!game.wreck) {
-      const T = v.T;
-      ring(T[0], T[1], CRITTERS.truckRadius, HIT, true);
-      for (const k of [2, 4]) ring(T[k], T[k + 1], game.truck.wheelRadius + 6, HIT, true);
+    if (C.birds.length || C.weeds.length) {
+      for (const c of game.wreck ? wreckCircles(game.wreck) : truckCircles(v.T, game.truck.wheelRadius - 1)) ring(c.x, c.y, c.r, HIT, true);
     }
     const birdGround = game.thinWorld.offset, weedGround = game.weedWorld.offset;
     for (const b of C.birds) {
@@ -2182,7 +2260,7 @@ export class Renderer {
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
     // The menus' backdrop (a plain gradient) fills the whole window, with the page on top.
-    if (MENU_SCREENS.has(game.screen)) ctx.drawImage(this.a.images['screen_plain.png'], 0, 0, this.canvas.width, this.canvas.height);
+    if (MENU_SCREENS.has(game.screen)) this.menuBackdrop();
     this.stageTransform();
     ctx.save();
     // Always restore, so a mistake in one screen's drawing can't leave the canvas's state (its
