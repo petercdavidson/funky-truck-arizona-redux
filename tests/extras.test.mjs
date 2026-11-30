@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Game, TILE, unpackLevel } from '../src/game.js';
 import { EXTRA_KINDS, surfaceAt } from '../src/extras.js';
-import { CRITTERS, truckCircles } from '../src/critters.js';
+import { CRITTERS, truckCircles, underTruck } from '../src/critters.js';
 import { SoundWatcher, SOUND_FADE, loudness } from '../src/sound-events.js';
 import { nearestOnPolygon } from '../src/wreck.js';
 import { CUES } from '../src/audio.js';
@@ -120,43 +120,62 @@ test('pushing on it with the gas held uproots a bush, but not a tall cactus; hit
   assert.ok(goes > 1 && goes < 20, `${goes} goes`);
 });
 
-test('nothing goes past a plant however fast, and a loose one slows a truck no more', () => {
+test('nothing goes past a plant however fast', () => {
   for (const v of [30, 100, 300]) {
     const { g } = facing('cactus_0', 400, v);
     for (let i = 0; i < 20 && !g.extras.loose.length; i++) g.step();
     assert.equal(g.extras.loose[0]?.kind, 'cactus_0', `at ${v} px a step`);
   }
-  // the same drive, with and without a loose cactus in the way
-  const run = (loose) => {
-    const { g, t, e } = facing('cactus_0', 160, 6);
-    const l = g.extras.uproot(e);
-    if (!loose) g.extras.loose = [];
-    g.keys.up = true;
-    let touched = 0;
-    for (let i = 0; i < 60; i++) { g.step(); if (l.hitting) touched++; }
-    return { T: t.T.map((x) => x.toFixed(6)).join(), touched };
-  };
-  const a = run(true), b = run(false);
-  assert.ok(a.touched > 0);
-  assert.equal(a.T, b.T);
 });
 
-test('uprooted plants tumble over the ground, never through it, and come to rest', () => {
-  for (const course of [3, 6, FLAT]) {
+test('an uprooted plant flies up, falls through the ground and is gone, once none of it shows', () => {
+  for (const course of [0, 3, 6, FLAT]) {
     const g = sandbox(course), X = g.extras;
-    for (const e of X.standing.filter((o) => o.kind !== 'rock').slice(0, 5)) X.uproot(e).kick(5, -3, 0.1);
-    X.freeze = Infinity;
-    const all = X.loose.slice();
-    for (let i = 0; i < 900; i++) {
-      for (const l of all) l.step(g.thinWorld, 0.11);
-      if (i % 20) continue;
-      for (const l of all) {
-        const [x, y] = l.centre, ground = surfaceAt(g.levelData, g.tileTable, x);
-        assert.ok(ground === null || y < ground + 12, `course ${course}: ${l.kind} ${(y - ground).toFixed(0)} px into the ground`);
+    for (const e of X.standing.filter((o) => o.kind !== 'rock').slice(0, 6)) {
+      const l = X.uproot(e), from = l.y;
+      l.launch(3, 2, 0.1);   // (even one knocked downwards goes up first)
+      let top = from, steps = 0;
+      for (; steps < 400; steps++) {
+        g.camX = l.x - 300; g.camY = l.y - 200;   // (in view all the way)
+        if (X.outOfSight(l)) break;
+        l.step(0.11); top = Math.min(top, l.y);
       }
+      assert.ok(steps < 400 && top < from - 30, `${l.kind}: up ${(from - top).toFixed(0)} px, gone after ${steps} steps`);
+      for (const [x, y] of l.pts) assert.ok(y > surfaceAt(g.levelData, g.tileTable, x), `course ${course}: all of the ${l.kind} is behind the ground`);
+      assert.equal(X.place(e.key - X.offset, e.key), null, 'and it doesn\'t grow back');
     }
-    assert.ok(all.filter((l) => l.asleep).length >= 3, `course ${course}: ${all.filter((l) => l.asleep).length} of ${all.length} at rest`);
   }
+});
+
+test('an uprooted plant touches nothing: not a truck, not a missile, not a blast', () => {
+  const run = (loose) => {
+    const { g, t, e } = facing('cactus_0', 120, 6);
+    const l = g.extras.uproot(e);
+    l.launch(4, 0, 0);
+    if (!loose) g.extras.loose = [];
+    assert.equal(g.extras.at(l.x, l.y, 5), null);
+    g.keys.up = true;
+    for (let i = 0; i < 60; i++) g.step();
+    return t.T.join();
+  };
+  assert.equal(run(true), run(false));
+  const { g, e } = facing('bush', 300, 0), l = g.extras.uproot(e);
+  l.launch(1, 0, 0);
+  const v = [l.vx, l.vy];
+  g.extras.blast(l.x, l.y, 90, 6);
+  assert.deepEqual([l.vx, l.vy], v);
+});
+
+test('with no gravity, or far out of view, they go too; turning extras off clears them', () => {
+  const { g, e } = facing('bush', 200, 0), X = g.extras, l = X.uproot(e);
+  l.launch(0, 0, 0);
+  g.truck.gravity = 0;
+  for (let i = 0; i < 400 && X.loose.length; i++) X.step();
+  assert.equal(X.loose.length, 0, 'floated off the top');
+  const f = facing('bush', 200, 0);
+  f.g.extras.uproot(f.e).launch(0, 0, 0);
+  f.g.setSandbox('extras', 0);
+  assert.equal(f.g.extras.loose.length, 0);
 });
 
 test('rocks are part of the ground: driven over from a standstill, no wheel inside one', () => {
@@ -181,8 +200,8 @@ test('a missile blows up on a plant and uproots it; tumbleweeds stay out of plan
   const w = new SoundWatcher();
   let heard = [];
   for (let i = 0; i < 40; i++) { g.step(); heard = heard.concat(w.observe(g).events.map((x) => x.type)); }
-  assert.ok(heard.includes('boom') && g.extras.loose.length === 1);
-  assert.ok(g.extras.loose[0].centre[0] > e.x, 'away from the blast');
+  assert.ok(heard.includes('boom') && g.extras.gone.has(e.key));
+  assert.ok(!g.extras.loose.length || g.extras.loose[0].x > e.x, 'away from the blast');
   assert.ok(CUES.includes('plant'));
   // a tumbleweed rolled at a barrel cactus
   const f = facing('cactus_1', 400, 0), C = f.g.critters;
@@ -273,4 +292,59 @@ test('every kind of plant has a strength, a weight and a mass', () => {
   assert.equal(plants.length, 4);
   assert.ok(Math.abs(plants.reduce((n, k) => n + k.weight, 0) - 1) < 1e-9);
   for (const k of plants) assert.ok(k.mass > 0 && k.mass < 1);
+});
+
+// ---- 1.26.11
+
+test('a tumbleweed under a truck slides out one way, and never rattles about there', () => {
+  // put under it all along, with the truck standing still, driving off, and dropped on it
+  for (const how of ['still', 'drive', 'drop']) for (let k = 0; k < 9; k++) {
+    const g = sandbox(FLAT, 0), C = g.critters;
+    for (let i = 0; i < 200; i++) g.step();
+    const t = g.truck, T = t.T, y = T[3] + g.world.offset - CRITTERS.weedRadius;
+    if (how === 'drop') for (let i = 1; i < 10; i += 2) { t.T[i] -= 140; t.P[i] -= 140; }
+    t.probePrev = null;
+    const w = { x: T[0] - 32 + 8 * k, y: y - 2, vx: 0, vy: 0, rot: 0, spin: 0, life: 0, cool: 0, still: 0, sleep: false, ground: true };
+    C.weeds = [w]; C.wantWeeds = 1;
+    g.keys.up = how === 'drive';
+    let turns = 0, dir = 0, last = null, under = 0;
+    for (let i = 0; i < 150 && C.weeds.includes(w); i++) {
+      g.step();
+      const u = underTruck(T, w.x, w.y);
+      if (!u) { last = null; continue; }
+      under++;
+      if (last !== null && Math.abs(u[0] - last) > 0.004) {
+        const d = Math.sign(u[0] - last);
+        if (dir && d !== dir) turns++;
+        dir = d;
+      }
+      last = u[0];
+    }
+    assert.ok(under < 30 && turns <= 2 && !underTruck(T, w.x, w.y), `${how} ${k}: ${under} steps under, turned back ${turns} times`);
+  }
+});
+
+test('with tons of tumbleweeds, none stays under a truck or is knocked back and forth there', () => {
+  let longest = 0, most = 0, spells = 0;
+  for (const course of [0, 1, FLAT, 14]) for (const autopilot of [0, 3]) {
+    const g = sandbox(course, 0, { weeds: 3, autopilot }), T = g.truck.T;
+    for (let i = 0; i < 1400; i++) {
+      if (!autopilot) { g.keys.up = i % 160 < 90; g.keys.down = !g.keys.up; if (i % 110 === 0) g.press('jump'); }
+      g.step();
+      for (const w of g.critters.weeds) {
+        const u = underTruck(T, w.x, w.y);
+        if (!u) { w.spell = null; continue; }
+        const s = (w.spell ||= (spells++, { n: 0, turns: 0, dir: 0, last: u[0] })), d = u[0] - s.last;
+        if (Math.abs(d) > 0.004) { if (s.dir && Math.sign(d) !== s.dir) s.turns++; s.dir = Math.sign(d); }
+        s.last = u[0];
+        longest = Math.max(longest, ++s.n); most = Math.max(most, s.turns);
+      }
+    }
+  }
+  assert.ok(spells > 20, `${spells} times under`);
+  assert.ok(longest < 30 && most <= 3, `${longest} steps at the longest, turned back ${most} times at the most`);
+});
+
+test('the most birds and tumbleweeds are both called Tons', () => {
+  for (const key of ['birds', 'weeds']) assert.equal(SANDBOX_ROW[key].choices.at(-1)[1], 'Tons');
 });

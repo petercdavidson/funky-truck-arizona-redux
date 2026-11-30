@@ -102,7 +102,7 @@ export function circles(T, s) {
 }
 
 /** The average of a body's points (T, mirror sign s), in the world. */
-export function middle(T, s) {
+function middle(T, s) {
   let x = 0, y = 0;
   const n = T.length / 2;
   for (let i = 0; i < T.length; i += 2) { x += T[i]; y += T[i + 1]; }
@@ -110,7 +110,7 @@ export function middle(T, s) {
 }
 
 /** Push every point of (T, P) within `radius` of (x, y) outwards, and a little up. */
-export function blastPoints(T, P, s, x, y, radius, power) {
+function blastPoints(T, P, s, x, y, radius, power) {
   for (let i = 0; i < T.length; i += 2) {
     const dx = s * T[i] - x, dy = T[i + 1] - y, d = Math.hypot(dx, dy);
     if (d >= radius) continue;

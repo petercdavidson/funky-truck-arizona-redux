@@ -61,9 +61,8 @@ npm dependencies. Keep it that way unless there's a strong reason to change.
   every repeat of a looping track, which relies on it). Rocks are outlines in the collision worlds
   (`CollisionWorld`'s `lines`, `Game.remakeWorlds` when they change); no other mode has any. Plants
   are rooted until strained past their `strength` (they push trucks back, so they do change the
-  truck), then `Loose`: rigid Verlet bodies that never move a truck (when they did, they piled up and
-  got it stuck: check changes with the autopilot test in `tests/extras.test.mjs`). Standing ones are
-  drawn behind the tiles. The shrunk art (`assets/extra_*.png`) and `src/extra-shapes.js` are made by
+  truck; check changes with the autopilot test in `tests/extras.test.mjs`), then `Loose`: flying,
+  touching nothing, removed once all of it is behind the ground. All of them are drawn behind the tiles. The shrunk art (`assets/extra_*.png`) and `src/extra-shapes.js` are made by
   `tools/make-extras.mjs` from full-size art that isn't in the repo (`assets/terrain-extras/`).
 - Sounds with a place (`x`, `y` on Battle's and the critters' events) fade with how far out of view
   they are (`loudness` in sound-events.js): give a new one its place, unless it's your own truck's.

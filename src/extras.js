@@ -15,12 +15,11 @@
 // uproot them too. Each solid hit that doesn't uproot one wears its roots down a bit, so a truck
 // with no room for a run-up gets through in a few goes (leaning on one never does).
 //
-// Once loose, one is a rigid body of Verlet points, as a wreck's body is: it tumbles over the
-// ground and comes to rest, and can be knocked about, but (like a tumbleweed) it never moves a
-// truck: light plants piling up in front of one, or under it with its wheels off the ground, would
-// get it stuck. One that stays against a truck (pinned, or pushed along) slips behind it.
+// Once uprooted, one is only for show (`Loose`): it goes flying, spinning, touching nothing, then
+// falls down behind the ground (it's drawn behind it, as the standing ones are) and is gone. It
+// doesn't grow back during the run.
 
-import { circles, middle, blastPoints } from './battle.js';
+import { circles } from './battle.js';
 import { hash2 } from './critters.js';
 import { nearestOnPolygon } from './wreck.js';
 import { EXTRA_SHAPES } from './extra-shapes.js';
@@ -56,19 +55,15 @@ export const EXTRAS = {
   relax: 0.9,              // the share of the strain on its roots a plant keeps each step
   down: 0.35,              // how much a push straight down strains them (a push sideways: 1)
   give: 0.15,              // the share of its speed into a rooted plant a truck bounces back with...
-  bounce: 0.25,            // ...and a loose one leaves a truck with, as a share of how fast they met
+  bounce: 0.25,            // one that's uprooted is sent off faster than what hit it, by this share
   tear: 0.15,              // the speed tearing one out costs a truck: this share of its strength
   perchFor: 60,            // steps a truck may be perched on one, no wheel on the ground, before it gives way
   substep: 14,             // px: anything moving further than this in a step is looked at this often along the way
-  maxSpeed: 60, maxSpin: 0.3,   // px and radians a step: the fastest one's knocked away
   wearFrom: 1.2, wear: 0.08, worn: 0.35,   // a hit harder than this (px/step) wears its roots by this much of its strength per px/step, down to this share of it
-  out: 0.5, outMost: 10,   // the share of an overlap with a truck a loose one is moved out by each step, and the most (px)
-  toss: 0.5,               // a truck's knock sends a loose one up as well, by this share of it
-  slipAfter: 30, slipFor: 25,   // steps against a truck before a loose one slips behind it, and clear of it before it's hit again
-  freeze: 1500,            // px out of sight: further than that, a loose one stops where it is until you're back
-  most: 60,                // loose ones kept (the first uprooted, out of sight, go first)
-  bodyGrip: 0.8, bodyBounce: 0.25, air: 0.997,   // loose ones: the share of their speed kept along the ground, bounced back off it, and kept each step in the air
-  still: 0.25, sleepAfter: 30,   // slower than this (px/step) for this many steps, one comes to rest
+  maxSpeed: 60, maxSpin: 0.15,  // px and radians a step: the fastest an uprooted one's sent off
+  up: 3, toss: 0.35,       // px/step: it always goes up at least this fast, and this share of its speed more
+  hidden: 8,               // px into the ground all of it must be to be out of sight behind it (gone)
+  away: 300,               // px out of view, to a side or below, it's gone too
 };
 
 /** The outline of a `kind` (its points in its own frame), at `size`, flipped or not. */
@@ -112,103 +107,37 @@ function deepest(poly, cs, ox = 0, oy = 0) {
   return best;
 }
 
-/** A plant that's been uprooted: a rigid body of its outline's points. */
+/**
+ * A plant that's been uprooted: its middle (x, y; px, py a step ago, for drawing between steps),
+ * how it's turned (ang; pang), and its velocity and spin. It flies and falls, hitting nothing.
+ */
 export class Loose {
-  constructor(e, world) {
-    Object.assign(this, { kind: e.kind, size: e.size, flip: e.flip, mass: EXTRA_KINDS[e.kind].mass, cool: 8, against: 0, slip: 0 });
-    this.shape = outlineOf(e.kind, e.size, e.flip);
-    this.n = this.shape.length;
-    this.ids = this.shape.map((_, i) => i);
-    this.T = e.pts.flat();
-    this.P = this.T.slice();
-    this.sticks = [];
-    for (let a = 0; a < this.n; a++) for (let b = a + 1; b < this.n; b++) {
-      this.sticks.push([a, b, Math.hypot(this.shape[a][0] - this.shape[b][0], this.shape[a][1] - this.shape[b][1])]);
-    }
-    this.still = 0; this.asleep = false; this.touching = false;
-    this.clear(world);
-    this.D = this.T.slice();       // where it was a step ago, for drawing between steps
+  constructor({ kind, size, flip, x, y, ang, lean }) {
+    const half = EXTRA_SHAPES[kind].h * size / 2, a = ang + lean;
+    Object.assign(this, { kind, size, flip, half, x: x + Math.sin(a) * half, y: y - Math.cos(a) * half, ang: a, vx: 0, vy: 0, spin: 0 });
+    this.px = this.x; this.py = this.y; this.pang = a;
+    // (its outline about its middle, to tell when all of it's behind the ground)
+    this.outline = outlineOf(kind, size, flip).map(([ox, oy]) => [ox, oy + half]);
   }
 
-  get pts() { return this.ids.map((i) => [this.T[i * 2], this.T[i * 2 + 1]]); }
-  get centre() { return middle(this.T, 1); }
-  get velocity() { const [x, y] = middle(this.T, 1), [px, py] = middle(this.P, 1); return [x - px, y - py]; }
-
-  /** Lift it clear of the ground its foot was in: the collision test only sees ground from outside it. */
-  clear(world) {
-    for (let tries = 0; tries < 8; tries++) {
-      const [cx, cy] = this.centre;
-      let best = null, depth = 0;
-      for (let i = 0; i < this.n; i++) {
-        const x = this.T[i * 2], y = this.T[i * 2 + 1], h = world.collide(cx, cy, x, y);
-        if (h && Math.hypot(h.x - x, h.y - y) > depth) { depth = Math.hypot(h.x - x, h.y - y); best = [h.x - x, h.y - y]; }
-      }
-      if (!best) return;
-      for (const A of [this.T, this.P]) for (let i = 0; i < A.length; i += 2) { A[i] += best[0]; A[i + 1] += best[1]; }
-    }
+  /** Its outline's points in the world. */
+  get pts() {
+    const c = Math.cos(this.ang), s = Math.sin(this.ang);
+    return this.outline.map(([x, y]) => [this.x + x * c - y * s, this.y + x * s + y * c]);
   }
 
-  /** Add velocity (vx, vy), and `spin` radians a step about its middle. */
-  kick(vx, vy, spin = 0) {
-    const [cx, cy] = this.centre;
-    for (let i = 0; i < this.T.length; i += 2) {
-      this.P[i] -= vx - spin * (this.T[i + 1] - cy);
-      this.P[i + 1] -= vy + spin * (this.T[i] - cx);
-    }
-    this.wake();
+  /** Send it off at (vx, vy), always upwards some, spinning `spin` radians a step. */
+  launch(vx, vy, spin) {
+    const X = EXTRAS, v = Math.hypot(vx, vy), k = Math.min(1, X.maxSpeed / (v || 1));
+    this.vx = vx * k;
+    this.vy = Math.min(vy * k, 0) - X.up - X.toss * v * k;
+    this.spin = Math.max(-X.maxSpin, Math.min(X.maxSpin, spin));
   }
 
-  wake() { this.asleep = false; this.still = 0; }
-
-  /** Move it by (dx, dy), now and a step ago alike, stopping at the ground. */
-  nudge(dx, dy, world) {
-    const { T, P } = this;
-    for (let i = 0; i < T.length; i += 2) {
-      let x = T[i] + dx, y = T[i + 1] + dy;
-      const h = world.collide(T[i], T[i + 1], x, y);
-      if (h) { x = h.x; y = h.y; }
-      P[i] += x - T[i]; P[i + 1] += y - T[i + 1];
-      T[i] = x; T[i + 1] = y;
-    }
-  }
-
-  step(world, gravity) {
-    const { T, P } = this, X = EXTRAS;
-    this.D = T.slice();
-    if (this.cool) this.cool--;
-    if (this.asleep) return;
-    const from = T.slice(), hit = new Array(this.n).fill(null);
-    for (let i = 0; i < T.length; i += 2) {
-      const x = T[i], y = T[i + 1];
-      T[i] += (x - P[i]) * X.air;
-      T[i + 1] += (y - P[i + 1]) * X.air + gravity;
-      P[i] = x; P[i + 1] = y;
-    }
-    for (let it = 0; it < 3; it++) {
-      for (const [a, b, rest] of this.sticks) {
-        const i = a * 2, j = b * 2, dx = T[j] - T[i], dy = T[j + 1] - T[i + 1], l = Math.hypot(dx, dy) || 1e-6, f = (l - rest) / l / 2;
-        T[i] += dx * f; T[i + 1] += dy * f; T[j] -= dx * f; T[j + 1] -= dy * f;
-      }
-      for (let p = 0; p < this.n; p++) {
-        const h = world.collide(from[p * 2], from[p * 2 + 1], T[p * 2], T[p * 2 + 1]);
-        if (h) { T[p * 2] = h.x; T[p * 2 + 1] = h.y; hit[p] = h; }
-      }
-    }
-    this.touching = false;
-    for (let p = 0; p < this.n; p++) {
-      const h = hit[p];
-      if (!h) continue;
-      this.touching = true;
-      // what it came in with, into the ground: some of that back; along it, most is kept
-      const i = p * 2, vx = T[i] - P[i], vy = T[i + 1] - P[i + 1], vn = vx * h.nx + vy * h.ny;
-      const into = Math.min(0, vn), tx = vx - vn * h.nx, ty = vy - vn * h.ny;
-      const back = into < -1 ? -into * X.bodyBounce : 0;
-      P[i] = T[i] - (tx * X.bodyGrip + back * h.nx); P[i + 1] = T[i + 1] - (ty * X.bodyGrip + back * h.ny);
-    }
-    let most = 0;
-    for (let i = 0; i < T.length; i += 2) most = Math.max(most, Math.hypot(T[i] - this.D[i], T[i + 1] - this.D[i + 1]));
-    this.still = this.touching && most < X.still ? this.still + 1 : 0;
-    if (this.still >= X.sleepAfter) { this.asleep = true; this.P = T.slice(); this.D = T.slice(); }
+  step(gravity) {
+    this.px = this.x; this.py = this.y; this.pang = this.ang;
+    this.vy += gravity;
+    this.x += this.vx; this.y += this.vy; this.ang += this.spin;
   }
 }
 
@@ -219,7 +148,7 @@ export class Extras {
     this.chance = 0;
     this.spots = new Map();      // what stands in each column looked at so far: an extra, or null (see `key`)
     this.gone = new Set();       // the columns whose plant has been uprooted
-    this.loose = [];             // uprooted plants (Loose)
+    this.loose = [];             // uprooted plants on their way out of sight (Loose)
   }
 
   /** On a made-up course, columns are counted from the course's own start, so they keep their numbers as it scrolls. */
@@ -228,7 +157,7 @@ export class Extras {
   /** What's standing: rocks and rooted plants. */
   get standing() { return [...this.spots.values()].filter(Boolean); }
 
-  /** How many there are: `chance`, how likely each column is to have one (0: none at all, and the loose ones go too). */
+  /** How many there are: `chance`, how likely each column is to have one (0: none at all, and any still flying go too). */
   set(chance) {
     if (chance === this.chance) return;
     const before = new Set(this.standing.map((e) => e.key));
@@ -331,7 +260,7 @@ export class Extras {
   /** Move everything left by dx and up by dy (Endless scrolling, or a looping track jumping back a repeat). */
   shift(dx, dy) {
     const move = (e) => { e.x -= dx; e.y -= dy; for (const p of e.pts) { p[0] -= dx; p[1] -= dy; } };
-    for (const l of this.loose) for (const A of [l.T, l.P, l.D]) for (let i = 0; i < A.length; i += 2) { A[i] -= dx; A[i + 1] -= dy; }
+    for (const l of this.loose) { l.x -= dx; l.px -= dx; l.y -= dy; l.py -= dy; }
     const loop = this.game.levelData.loop;
     if (!loop || this.game.onCourse) { for (const e of this.standing) move(e); return; }
     // A repeat back: each repeat takes over the next one's extras as they are (some uprooted), and
@@ -409,10 +338,10 @@ export class Extras {
     }
   }
 
-  /** One step: what's hit, and the loose ones tumbling. */
+  /** One step: what's hit, and the uprooted ones flying and falling. */
   step() {
     if (!this.chance) return;
-    const g = this.game, X = EXTRAS, world = g.thinWorld;
+    const g = this.game, X = EXTRAS;
     for (const e of this.spots.values()) {
       if (!e || e.kind === 'rock' || (!e.strain && !e.lean && !e.leanV && !e.perched)) continue;
       if (e.perched) e.perched--;
@@ -421,23 +350,11 @@ export class Extras {
       if (Math.abs(e.lean) + Math.abs(e.leanV) < 0.001) e.lean = e.leanV = 0;
       if (e.cool) e.cool--;
     }
-    const z = g.zoom, cx = g.camX + g.viewW * z / 2, cy = g.camY + g.viewH * z / 2;
-    const near = (l) => { const [x, y] = l.centre; return Math.abs(x - cx) < g.viewW * z / 2 + X.freeze && Math.abs(y - cy) < g.viewH * z / 2 + X.freeze; };
-    const bottom = g.levelData.height * TILE + 400;
-    this.loose = this.loose.filter((l) => l.centre[1] < bottom && Number.isFinite(l.T[0]));
-    if (this.loose.length > X.most) {
-      const i = this.loose.findIndex((l) => { const [x, y] = l.centre; return Math.abs(x - cx) > g.viewW * z / 2 + 120 || Math.abs(y - cy) > g.viewH * z / 2 + 120; });
-      if (i >= 0) this.loose.splice(i, 1);
-    }
-    const live = this.loose.filter(near);
-    for (const l of live) { l.step(world, g.truck.gravity); l.hitting = false; }
+    for (const l of this.loose) l.step(g.truck.gravity);
+    this.loose = this.loose.filter((l) => !this.outOfSight(l));
     for (const car of this.cars()) {
       const reach = 120, x0 = Math.min(car.x, car.x - car.vx) - reach, x1 = Math.max(car.x, car.x - car.vx) + reach;
       for (const e of this.rooted(x0, x1)) this.hitRooted(car, e);
-      for (const l of live) if (Math.hypot(l.T[0] - car.x, l.T[1] - car.y) < 260) this.hitLoose(car, l);
-    }
-    for (const l of live) {
-      if (!l.hitting) { if (l.slip) l.slip--; l.against = Math.max(0, l.against - 0.25); }
     }
   }
 
@@ -480,37 +397,33 @@ export class Extras {
     this.separate(car, e.pts);
   }
 
-  hitLoose(car, l) {
-    const poly = l.pts, o = deepest(poly, car.circles);
-    if (!o) return;
-    l.hitting = true;
-    if (l.slip) return;
-    if (++l.against > EXTRAS.slipAfter) { l.slip = EXTRAS.slipFor; l.against = 0; return; }
-    const [lx, ly] = l.velocity, into = -((car.vx - lx) * o.nx + (car.vy - ly) * o.ny);
-    // (one at rest stays so till something moving hits it)
-    if (l.asleep && into < 0.3) return;
-    if (into > 0) {
-      if (into > 1.2 && !l.cool) { this.sound(l.kind, o, into); l.cool = 14; }
-      this.knock(l, o, into * car.mass / (car.mass + l.mass));
-    }
-    const out = Math.min(EXTRAS.outMost, o.pen * EXTRAS.out);
-    l.nudge(-o.nx * out, -o.ny * out, this.game.thinWorld);
-    l.wake();
+  /**
+   * Whether an uprooted one is out of sight for good: all of it well into the ground (so it can't
+   * come out again further down a hill), or far enough out of view to a side or below. (Above, it's
+   * coming back down; with no gravity it isn't, so there counts too.)
+   */
+  outOfSight(l) {
+    const g = this.game, X = EXTRAS, L = g.levelData, z = g.zoom, m = X.away;
+    if (l.x < g.camX - m || l.x > g.camX + g.viewW * z + m || l.y > g.camY + g.viewH * z + m) return true;
+    if (g.truck.gravity <= 0 && l.y < g.camY - m) return true;
+    if (l.vy <= 0) return false;
+    return l.pts.every(([x, y]) => {
+      const top = surfaceAt(L, g.tileTable, x), row = Math.floor(y / TILE);
+      return top !== null && y > top + X.hidden && (row >= L.height || L.tiles[row][Math.floor(x / TILE)] !== 0);
+    });
   }
 
-  /** A loose one is hit at `into` px a step (o: where, and which way out of it): it's sent off, turning and up a bit. */
+  /** Uprooted plant l, hit at `into` px a step (o: where, and which way out of it), is sent off, turning by where it was hit. */
   knock(l, o, into) {
-    const X = EXTRAS, [x, y] = l.centre, v = Math.min(X.maxSpeed, (1 + X.bounce) * into);
-    // how hard it is to turn, for its mass: its points' average distance from its middle, squared
-    let r2 = 0;
-    for (const [px, py] of l.pts) r2 += ((px - x) ** 2 + (py - y) ** 2) / l.n;
-    const spin = ((o.x - x) * -o.ny + (o.y - y) * o.nx) * v / r2 * 0.5;
-    l.kick(-o.nx * v, -o.ny * v - (o.ny > -0.7 ? v * X.toss : 0), Math.max(-X.maxSpin, Math.min(X.maxSpin, spin)));
+    const v = Math.min(EXTRAS.maxSpeed, (1 + EXTRAS.bounce) * into);
+    // how hard it is to turn: its outline's average distance from its middle, squared
+    const r2 = l.outline.reduce((n, [x, y]) => n + x * x + y * y, 0) / l.outline.length;
+    l.launch(-o.nx * v, -o.ny * v, ((o.x - l.x) * -o.ny + (o.y - l.y) * o.nx) * v / r2 * 0.5);
   }
 
   /** Plant e comes out of the ground: returns it, loose, in a spray of dirt. */
   uproot(e) {
-    const g = this.game, l = new Loose(e, g.thinWorld);
+    const g = this.game, l = new Loose(e);
     this.spots.set(e.key, null);
     this.gone.add(e.key);
     this.loose.push(l);
@@ -522,15 +435,9 @@ export class Extras {
     this.game.battle?.events.push({ type: 'plant', x, y, force: Math.min(1, speed / 8), soft: kind === 'bush', uprooted });
   }
 
-  /** An explosion: plants near enough are uprooted, and loose ones thrown. */
+  /** An explosion: plants near enough are uprooted. */
   blast(x, y, radius, power) {
     if (!this.chance) return;
-    for (const l of this.loose) {
-      if (Math.hypot(l.centre[0] - x, l.centre[1] - y) > radius + 90) continue;
-      const was = l.T.join();
-      blastPoints(l.T, l.P, 1, x, y, radius, power * 1.2);
-      if (was !== l.T.join() || l.T.some((v, i) => v !== l.P[i])) l.wake();
-    }
     for (const e of [...this.rooted(x - radius - 60, x + radius + 60)]) {
       const q = nearestOnPolygon(e.pts, x, y), d = q.inside ? 0 : q.d;
       if (d >= radius) continue;
@@ -540,21 +447,16 @@ export class Extras {
       e.leanV += Math.sign(dx) * Math.min(0.05, k * 0.02);
       if (e.strain < EXTRA_KINDS[e.kind].strength) continue;
       const v = k * (1 - 0.8 * EXTRA_KINDS[e.kind].mass);
-      this.uproot(e).kick(dx / l * v, dy / l * v - v * 0.6, Math.sign(dx || 1) * 0.04);
+      this.uproot(e).launch(dx / l * v, dy / l * v, Math.sign(dx || 1) * 0.04);
     }
   }
 
-  /** The plant (rooted, or loose) within r of (x, y): { pen, nx, ny (out of it) }, or null. `rocks`: rocks count too. */
+  /** The rooted plant within r of (x, y): { pen, nx, ny (out of it) }, or null. `rocks`: rocks count too. */
   at(x, y, r, rocks = false) {
     if (!this.chance) return null;
     const c = [{ x, y, r }], off = this.offset;
     for (let gx = Math.floor((x - r) / TILE) - 1; gx <= Math.floor((x + r) / TILE) + 1; gx++) {
       const e = this.spots.get(gx + off), o = e && (rocks || e.kind !== 'rock') ? deepest(e.pts, c) : null;
-      if (o) return o;
-    }
-    for (const l of this.loose) {
-      if (Math.hypot(l.T[0] - x, l.T[1] - y) > 200) continue;
-      const o = deepest(l.pts, c);
       if (o) return o;
     }
     return null;

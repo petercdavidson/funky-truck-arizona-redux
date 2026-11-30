@@ -261,7 +261,7 @@ test('birds stay out of reach of a truck with a wheel on the ground: it takes so
   for (const course of [0, 1, 4]) {
     let seed = 13 + course;
     const g = new Game(data, { random: () => ((seed = (seed * 16807) % 2147483647) / 2147483647) });
-    g.sandbox.birds = 3; g.sandbox.weeds = 0; g.sandbox.course = course;   // (Flocks)
+    g.sandbox.birds = 3; g.sandbox.weeds = 0; g.sandbox.course = course;   // (Tons)
     g.startSandbox();
     g.keys.up = true;
     let near = 0, flying = 0;

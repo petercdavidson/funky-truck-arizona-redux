@@ -20,7 +20,9 @@ const TILE = 64;
 export const CRITTERS = {
   birdRadius: 9,          // px: how near the truck a bird is hit
   weedRadius: 25 * 45 / 72, // px: a tumbleweed's size: its art's 50 px circle, drawn at the tyres' scale (45/72; Game.weedWorld pushes out by this)
-  chassisRadius: 12,      // px: a truck's chassis hits things too (see truckCircles), so none fits between its wheels
+  chassisRadius: 21.5,    // px: a truck's chassis hits things too (see truckCircles), so none fits between its wheels
+                          // (as big as it can be without coming down past the tyres, less how far it sags)
+  underOut: 4,            // px/step: a tumbleweed under a truck, between its wheels, slides out past it at least this fast
   weedGap: 34,            // px (more than a tumbleweed across) between tumbleweeds as they come in, and...
   weedStart: 155,         // ...either side of where the truck drops in at the start
   gravity: 0.11,          // px/step² for things falling (the truck's own, at Earth gravity)
@@ -53,7 +55,21 @@ export const CRITTERS = {
  */
 export function truckCircles(T, wheel) {
   const [rear, front, ...body] = circles(T, 1);
-  return [{ ...rear, r: wheel }, { ...front, r: wheel }, ...body, { x: T[0], y: T[1], r: CRITTERS.chassisRadius, pts: [0] }];
+  // (the chassis sags below the line between the wheels on its springs: its circle is that much
+  // smaller, so it never comes down past the tyres)
+  const dx = T[4] - T[2], dy = T[5] - T[3], l = Math.hypot(dx, dy) || 1;
+  const sag = Math.max(0, ((T[1] - T[3]) * dx - (T[0] - T[2]) * dy) / l);
+  return [{ ...rear, r: wheel }, { ...front, r: wheel }, ...body, { x: T[0], y: T[1], r: Math.max(8, CRITTERS.chassisRadius - sag), pts: [0] }];
+}
+
+/**
+ * How far along a truck (points T), from its rear wheel (0) to its front one (1), (x, y) is if it's
+ * under the truck, between its wheels; otherwise null. And which way the truck points: [share, ux, uy].
+ */
+export function underTruck(T, x, y) {
+  const dx = T[4] - T[2], dy = T[5] - T[3], l = Math.hypot(dx, dy) || 1, ux = dx / l, uy = dy / l;
+  const along = (x - T[2]) * ux + (y - T[3]) * uy, down = (y - T[3]) * ux - (x - T[2]) * uy;
+  return along > 8 && along < l - 8 && down > -18 && down < 30 ? [along / l, ux, uy] : null;
 }
 
 /** The same for a wreck: its loose wheels, and its body's two circles. */
@@ -472,7 +488,22 @@ export class Critters {
         w.vx = ox; w.vy = oy;
       }
       const h = hitBy(w, C.weedRadius);
-      if (h) {
+      // Under the truck, the tyres and chassis would knock it back and forth for as long as it
+      // stayed: so it slides out instead, one way (behind a truck on the move, else by the
+      // nearer wheel), through the truck, which doesn't touch it again till it's clear.
+      const under = truck && underTruck(truck.T, w.x, w.y);
+      if (under && !w.out) {
+        const going = (truck.T[0] - truck.P[0]) * under[1] + (truck.T[1] - truck.P[1]) * under[2];
+        w.out = Math.abs(going) > 1 ? -Math.sign(going) : under[0] < 0.5 ? -1 : 1;
+        if (!w.cool) { this.events.push({ kind: 'weed', x: w.x, y: w.y, speed: Math.hypot(truck.T[0] - truck.P[0], truck.T[1] - truck.P[1]) }); this.tumbled++; }
+        w.cool = 12;
+      }
+      if (w.out && (!truck || (!h && !under))) w.out = 0;
+      if (w.out) {
+        const ax = truck.T[4] - truck.T[2], ay = truck.T[5] - truck.T[3], l = Math.hypot(ax, ay) || 1, ux = ax / l * w.out, uy = ay / l * w.out;
+        const past = (w.vx - (truck.T[0] - truck.P[0])) * ux + (w.vy - (truck.T[1] - truck.P[1])) * uy;
+        if (past < C.underOut) { w.vx += ux * (C.underOut - past); w.vy += uy * (C.underOut - past); }
+      } else if (h) {
         // pushed out of the truck's way and given the speed it meets the truck with, bouncing off
         // with only a little of it (a soft, light thing): along, not thrown into the air
         const [hx, hy, vx, vy, hr] = h, dx = w.x - hx, dy = w.y - hy, d = Math.hypot(dx, dy) || 1, nx = dx / d, ny = dy / d;
@@ -502,7 +533,7 @@ export class Critters {
     const W = this.weeds, D = C.weedRadius * 2 * 0.9;
     for (let i = 0; i < W.length; i++) for (let j = i + 1; j < W.length; j++) {
       const a = W[i], b = W[j];
-      if (a.sleep && b.sleep) continue;
+      if ((a.sleep && b.sleep) || a.out || b.out) continue;
       const dx = b.x - a.x, dy = b.y - a.y, d2 = dx * dx + dy * dy;
       if (d2 >= D * D || d2 === 0) continue;
       const d = Math.sqrt(d2), nx = dx / d, ny = dy / d;

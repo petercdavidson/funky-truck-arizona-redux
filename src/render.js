@@ -1062,8 +1062,9 @@ export class Renderer {
       ctx.scale(1 / zoom, 1 / zoom);
       ctx.translate(-v.camX, -v.camY);
     };
-    // (rocks and rooted plants stand behind the ground, so it covers their feet)
-    if (game.extras) { inWorld(); this.standing(game, v, zoom); ctx.restore(); }
+    // (rocks and rooted plants stand behind the ground, so it covers their feet, and uprooted ones
+    // fall down behind it)
+    if (game.extras) { inWorld(); this.standing(game, v, zoom); this.uprooted(game, v); ctx.restore(); }
     this.tiles(game.levelData, v.camX, v.camY, zoom, game.mode === 'custom' || !!game.sandboxCustom);
     inWorld();
     for (const d of game.dirt) {
@@ -1083,7 +1084,6 @@ export class Renderer {
       this.shaded(shade, () => this.truck(v.G, rot, rot, game.look));
       ctx.restore();
     }
-    if (game.extras) this.uprooted(game, v, zoom);
     if (game.critters) this.critters(game.critters, v.t ?? 1);
     if (game.battle) battleBack(this, game, v);
     if (game.wreck && v.W) this.shaded(shade, () => this.wreck(game.wreck, v.W, game.look));
@@ -1369,13 +1369,13 @@ export class Renderer {
     for (const e of game.extras.standing) if (e.x > x0 && e.x < x1) this.extra(e, e.x, e.y, e.ang + e.lean);
   }
 
-  /** Sandbox's uprooted plants in view, between their last two steps. */
-  uprooted(game, v, zoom) {
-    const t = v.t ?? 1, x0 = v.camX - 160, x1 = v.camX + this.viewW * zoom + 160;
+  /** Sandbox's uprooted plants, flying and falling, between their last two steps. */
+  uprooted(game, v) {
+    const t = v.t ?? 1, L = (a, b) => a + (b - a) * t;
     for (const l of game.extras.loose) {
-      if (l.T[0] < x0 || l.T[0] > x1) continue;
-      const p = Wreck.bodyPose(l.T.map((c, i) => l.D[i] + (c - l.D[i]) * t), l.ids, l.shape);
-      this.extra(l, p.x, p.y, p.ang);
+      const ang = L(l.pang, l.ang);
+      // (from its middle down to its foot)
+      this.extra(l, L(l.px, l.x) - Math.sin(ang) * l.half, L(l.py, l.y) + Math.cos(ang) * l.half, ang);
     }
   }
 
@@ -2017,7 +2017,7 @@ export class Renderer {
     }
     if (game.critters) this.critterHitboxes(game, v, ring, dot);
     if (game.extras) {
-      // Rocks' outlines (ground, as any), and plants' (pink: what trucks and missiles hit)
+      // Rocks' outlines (ground, as any), and plants' (pink: what trucks and missiles hit; uprooted ones hit nothing)
       ctx.setLineDash([]);
       const outline = (pts, colour, close) => {
         ctx.strokeStyle = colour; ctx.beginPath();
@@ -2027,7 +2027,6 @@ export class Renderer {
       };
       for (const line of game.extras.lines) outline(line.slice(1, -1), 'rgba(255, 150, 40, 0.95)');
       for (const e of game.extras.standing) if (e.kind !== 'rock') outline(e.pts, 'rgba(255, 110, 230, 0.9)', true);
-      for (const l of game.extras.loose) outline(l.pts.map(([x, y], i) => [x + (l.D[i * 2] - x) * (1 - (v.t ?? 1)), y + (l.D[i * 2 + 1] - y) * (1 - (v.t ?? 1))]), 'rgba(255, 110, 230, 0.9)', true);
     }
     ctx.restore();
   }
