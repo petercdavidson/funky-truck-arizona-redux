@@ -30,7 +30,7 @@ npm dependencies. Keep it that way unless there's a strong reason to change.
 - `index.html` / `style.css`: page shell, loading screen, touch controls.
 - `src/render-damage.js`: the truck's damage marks (scratches, chips, dents, cracks, soot: more at
   each of `DAMAGE_STAGES`, painted over the body's art and kept) and a wreck's smoke (`Smoke`, from its
-  engine). Drawing only; not in 2006 Mode.
+  engine). Drawing only; not in 2006 Mode. `tools/damage-review.html` shows every body at every stage.
 - `src/sound-events.js` (no DOM) turns game state into sound cues; `src/audio.js` synthesises them
   with Web Audio (sound is on/off, off by default). `sounds.html` plays every sound. The
   only sound files are the recorded clips in `assets/audio/` (`SAMPLES` in audio.js: the bird hit).

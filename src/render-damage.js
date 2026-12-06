@@ -1,14 +1,16 @@
 // The truck's looks as it takes damage, and the smoke from a wreck (drawing only: nothing here
 // changes the game). Not in 2006 Mode (render.js checks).
 //
-// Damage: the body's art, copied with marks painted over it where the body is (source-atop):
-// scratches, chipped paint, dents, cracks, a cracked window, soot. Each body has its own marks
-// (a fixed seed, so they don't jump about), and more of them show the more damage there is, in
-// DAMAGE_STAGES steps, each picture made once and kept.
+// Damage: the body's art, copied with marks painted over it where the body is (source-atop), kept
+// soft and low-key, as a truck that's been tumbling about in the desert would look: scuffs and
+// scrapes of bare metal along its edges, dust, big shallow dents, corners crumpled in with soft
+// folds, and late on a cracked window. Each body has its own marks (a fixed seed, so they don't
+// jump about), more showing the more damage there is, in DAMAGE_STAGES steps, each picture made
+// once and kept. tools/damage-review.html shows them all.
 
 /** Damage (0..1000) at which each stage of marks starts to show. A wreck shows the last. */
 export const DAMAGE_STAGES = [120, 300, 500, 700, 880];
-export const WRECKED_STAGE = DAMAGE_STAGES.length;
+export const WRECKED_STAGE = DAMAGE_STAGES.length + 1;
 
 /** The stage of marks for this much damage (0: none). */
 export function damageStage(damage, wrecked = false) {
@@ -30,8 +32,9 @@ function seeded(seed) {
 }
 
 /**
- * Where the body's art is solid enough to mark (alpha), so marks are only placed on the body, and
- * the window: the bluish-green glass up top (the art's own pixels).
+ * The body's art as places to put marks: `solid` (inside, well clear of the outline), `edge`
+ * (just inside the outline, with the way out, `nx`/`ny`) and `glass` (the windows: dark olive in
+ * the unpainted, yellow, art).
  */
 function bodyMap(img) {
   const w = img.width, h = img.height;
@@ -40,18 +43,27 @@ function bodyMap(img) {
   const g = c.getContext('2d', { willReadFrequently: true });
   g.drawImage(img, 0, 0);
   const d = g.getImageData(0, 0, w, h).data;
-  const solid = [], glass = [];
+  const A = (x, y) => (x < 0 || y < 0 || x >= w || y >= h ? 0 : d[(y * w + x) * 4 + 3]);
+  const solid = [], edge = [], glass = [];
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
-      const i = (y * w + x) * 4;
-      if (d[i + 3] < 200) continue;
-      solid.push([x, y]);
-      // (the windows are dark olive glass in the unpainted (yellow) art: greener and darker than it)
-      const r = d[i], gr = d[i + 1];
-      if (y < h * 0.55 && gr > r + 12 && r + gr + d[i + 2] < 450) glass.push([x, y]);
+      if (A(x, y) < 200) continue;
+      const i = (y * w + x) * 4, r = d[i], gr = d[i + 1];
+      const isGlass = y < h * 0.55 && gr > r + 12 && r + gr + d[i + 2] < 450;
+      if (isGlass) { glass.push([x, y]); continue; }
+      // how open it is round about (3 px out): the way to the outside, and how close it is
+      let nx = 0, ny = 0, open = 0;
+      for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) {
+        if (A(x + dx, y + dy) < 100) { nx += dx; ny += dy; open++; }
+      }
+      if (open === 0) solid.push([x, y]);
+      else if (open >= 3) { const l = Math.hypot(nx, ny) || 1; edge.push([x, y, nx / l, ny / l]); }
     }
   }
-  return { w, h, solid, glass };
+  // corners: edge points out at the ends and the top, where a tumbling truck lands
+  const xs = edge.map((p) => p[0]), lo = Math.min(...xs), hi = Math.max(...xs);
+  const corner = edge.filter(([x, y]) => x < lo + w * 0.15 || x > hi - w * 0.15 || y < h * 0.3);
+  return { w, h, solid, edge, corner: corner.length ? corner : edge, glass };
 }
 
 /** The marks for one body: each stage's list of things to paint. */
@@ -59,124 +71,151 @@ function marksFor(map, seed) {
   const rnd = seeded(seed);
   const pick = (list) => list[Math.floor(rnd() * list.length)];
   const stages = Array.from({ length: WRECKED_STAGE }, () => []);
-  if (!map.solid.length) return stages;
-  const scratch = (n) => {
-    const [x, y] = pick(map.solid), a = (rnd() - 0.5) * 0.9, len = 6 + rnd() * 14;
-    return { kind: 'scratch', x, y, dx: Math.cos(a) * len, dy: Math.sin(a) * len, n };
+  if (!map.solid.length || !map.edge.length) return stages;
+  // a scuff: paint rubbed dull along an edge, with fine streaks running along it
+  const scuff = () => {
+    const [x, y, nx, ny] = pick(map.edge);
+    return { kind: 'scuff', x: x - nx * 3, y: y - ny * 3, a: Math.atan2(nx, -ny) + (rnd() - 0.5) * 0.4, len: 10 + rnd() * 12, seed: rnd() };
   };
-  const chip = () => { const [x, y] = pick(map.solid); return { kind: 'chip', x, y, r: 1.5 + rnd() * 2.5, seed: rnd() }; };
-  const dent = (big) => { const [x, y] = pick(map.solid); return { kind: 'dent', x, y, r: (big ? 9 : 5) + rnd() * (big ? 7 : 4) }; };
-  const crack = () => {
-    const [x, y] = pick(map.solid), pts = [[x, y]];
-    let a = rnd() * Math.PI * 2, px = x, py = y;
-    for (let k = 0, n = 3 + Math.floor(rnd() * 4); k < n; k++) {
-      a += (rnd() - 0.5) * 1.4;
-      px += Math.cos(a) * (3 + rnd() * 5); py += Math.sin(a) * (3 + rnd() * 5);
-      pts.push([px, py]);
-    }
-    return { kind: 'crack', pts };
+  // a scrape: the paint worn through to bare metal, at an edge
+  const scrape = (big) => {
+    const [x, y, nx, ny] = pick(map.edge);
+    return { kind: 'scrape', x: x - nx * 2, y: y - ny * 2, a: Math.atan2(nx, -ny), len: (big ? 8 : 5) + rnd() * 6, wid: 1.6 + rnd() * 1.6, seed: rnd() };
   };
-  const soot = (r) => { const [x, y] = pick(map.solid); return { kind: 'soot', x, y, r: r + rnd() * r }; };
-  // stage 1: a few scratches
-  for (let k = 0; k < 4; k++) stages[0].push(scratch(1 + Math.floor(rnd() * 2)));
-  // 2: more, chipped paint, small dents
-  for (let k = 0; k < 4; k++) stages[1].push(scratch(2));
-  for (let k = 0; k < 5; k++) stages[1].push(chip());
-  for (let k = 0; k < 2; k++) stages[1].push(dent(false));
-  // 3: big dents, cracks, the window cracks
-  for (let k = 0; k < 3; k++) stages[2].push(dent(true));
-  for (let k = 0; k < 3; k++) stages[2].push(crack());
-  for (let k = 0; k < 6; k++) stages[2].push(chip());
-  if (map.glass.length) {
-    const [x, y] = pick(map.glass);
-    stages[2].push({ kind: 'glass', x, y, rays: 5 + Math.floor(rnd() * 3), seed: rnd() });
+  // a dent: a big shallow hollow
+  const dent = () => {
+    const [x, y] = pick(map.solid);
+    return { kind: 'dent', x, y, r: 11 + rnd() * 7, squash: 0.5 + rnd() * 0.3, a: (rnd() - 0.5) * 0.7, depth: 1 };
+  };
+  // a crumple: a corner pushed in, the panel folded in a few soft creases
+  const crumple = () => {
+    const [x, y, nx, ny] = pick(map.corner);
+    return { kind: 'crumple', x: x - nx * 5, y: y - ny * 5, nx, ny, r: 10 + rnd() * 5, folds: 2 + Math.floor(rnd() * 2), seed: rnd() };
+  };
+  // dust from the desert, mostly low down
+  const dust = (r) => {
+    const low = map.solid.filter(([, y]) => y > map.h * 0.5);
+    const [x, y] = pick(low.length ? low : map.solid);
+    return { kind: 'dust', x, y, r: r + rnd() * r };
+  };
+  stages[0].push(scuff(), scuff(), dust(10));
+  stages[1].push(dent(), scrape(false), scuff(), dust(10));
+  stages[2].push(crumple(), scrape(true), scuff(), scrape(false));
+  stages[3].push(dent(), scuff(), scrape(false), dust(14));
+  if (map.glass.length) { const [x, y] = pick(map.glass); stages[3].push({ kind: 'glass', x, y, rays: 4 + Math.floor(rnd() * 3), seed: rnd() }); }
+  stages[4].push(crumple(), dent(), scrape(true), { kind: 'film', a: 0.07 });
+  stages[5].push(crumple(), dent(), scrape(true), scuff(), { kind: 'film', a: 0.06 });
+  return stages;
+}
+
+const DUST = '150,122,88';
+
+/** A soft round blob of `rgb` at (x, y), radius r, as strong as `a` in the middle. */
+function blob(g, x, y, r, rgb, a) {
+  const gr = g.createRadialGradient(x, y, 0, x, y, r);
+  gr.addColorStop(0, `rgba(${rgb},${a})`); gr.addColorStop(1, `rgba(${rgb},0)`);
+  g.fillStyle = gr;
+  g.fillRect(x - r, y - r, r * 2, r * 2);
+}
+
+/**
+ * A dent: an oval hollow (radius r, squashed to `squash` of that up and down, turned `a`) lit from
+ * above: the top inside wall faces down into shade, the bottom one faces up into the light, and
+ * the rim is soft (drawn in a few shrinking passes).
+ */
+function dent(g, x, y, r, squash, a, depth = 1) {
+  g.save();
+  g.translate(x, y); g.rotate(a); g.scale(1, squash);
+  for (const k of [1, 0.88, 0.76]) {
+    g.save();
+    g.beginPath(); g.ellipse(0, 0, r * k, r * k, 0, 0, Math.PI * 2); g.clip();
+    // (the light's from above whichever way the dent's turned)
+    g.rotate(-a);
+    const gr = g.createLinearGradient(0, -r, 0, r);
+    gr.addColorStop(0, `rgba(0,0,0,${0.13 * depth})`);
+    gr.addColorStop(0.45, 'rgba(0,0,0,0.03)');
+    gr.addColorStop(0.6, 'rgba(255,255,255,0)');
+    gr.addColorStop(0.92, `rgba(255,255,255,${0.12 * depth})`);
+    gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr;
+    g.fillRect(-r * 2, -r * 2, r * 4, r * 4);
+    g.restore();
   }
-  // 4: soot and more of everything
-  for (let k = 0; k < 4; k++) stages[3].push(soot(7));
-  for (let k = 0; k < 3; k++) stages[3].push(crack());
-  for (let k = 0; k < 3; k++) stages[3].push(dent(true));
-  for (let k = 0; k < 6; k++) stages[3].push(scratch(2));
-  // 5: nearly done for: darkened all over, heavy soot
-  stages[4].push({ kind: 'grime', a: 0.18 });
-  for (let k = 0; k < 5; k++) stages[4].push(soot(10));
-  for (let k = 0; k < 8; k++) stages[4].push(chip());
-  // (wrecked: burnt)
-  return stages.concat([[{ kind: 'grime', a: 0.22 }, ...Array.from({ length: 6 }, () => soot(12))]]);
+  g.restore();
 }
 
 function paint(g, m, w, h) {
+  const n = (k) => (m.seed * 9301 * (k + 1) + 0.137 * k) % 1;   // (the mark's own numbers)
+  g.save();
   switch (m.kind) {
-    case 'scratch':
-      for (let k = 0; k < m.n; k++) {
-        const o = k * 1.6;
-        g.strokeStyle = 'rgba(40,30,25,0.55)';
-        g.lineWidth = 1;
-        g.beginPath(); g.moveTo(m.x + o, m.y + o + 0.7); g.lineTo(m.x + m.dx + o, m.y + m.dy + o + 0.7); g.stroke();
-        g.strokeStyle = 'rgba(235,235,230,0.75)';
-        g.beginPath(); g.moveTo(m.x + o, m.y + o); g.lineTo(m.x + m.dx + o, m.y + m.dy + o); g.stroke();
+    case 'scuff': {
+      g.translate(m.x, m.y); g.rotate(m.a);
+      g.save(); g.scale(1, 0.3); blob(g, 0, 0, m.len * 0.7, '255,255,255', 0.14); g.restore();
+      g.lineWidth = 0.5;
+      for (let k = 0; k < 6; k++) {
+        const y = (n(k) - 0.5) * 4, x0 = (n(k + 7) - 0.5) * m.len, l = 3 + n(k + 3) * m.len * 0.5;
+        g.strokeStyle = `rgba(255,255,255,${0.12 + n(k + 11) * 0.15})`;
+        g.beginPath(); g.moveTo(x0, y); g.lineTo(x0 + l, y + (n(k + 5) - 0.5)); g.stroke();
       }
       break;
-    case 'chip': {
-      // bare metal showing through, an uneven blob
-      g.fillStyle = 'rgba(150,150,145,0.95)';
+    }
+    case 'scrape': {
+      g.translate(m.x, m.y); g.rotate(m.a);
+      // bare metal in a ragged streak along the edge, a soft rim of dulled paint round it
+      g.save(); g.scale(1, 0.45); blob(g, 0, 0, m.len, '200,198,190', 0.22); g.restore();
+      g.fillStyle = 'rgba(178,176,170,0.6)';
       g.beginPath();
-      for (let k = 0; k < 7; k++) {
-        const a = k / 7 * Math.PI * 2, r = m.r * (0.6 + 0.6 * ((m.seed * 97 * (k + 1)) % 1));
-        const px = m.x + Math.cos(a) * r, py = m.y + Math.sin(a) * r;
-        if (k) g.lineTo(px, py); else g.moveTo(px, py);
-      }
+      const k = 8;
+      for (let i = 0; i <= k; i++) { const t = i / k; g.lineTo((t - 0.5) * m.len * 1.6, -m.wid * (0.4 + 0.6 * n(i)) * Math.sin(Math.PI * t)); }
+      for (let i = k; i >= 0; i--) { const t = i / k; g.lineTo((t - 0.5) * m.len * 1.6, m.wid * (0.4 + 0.6 * n(i + 9)) * Math.sin(Math.PI * t)); }
       g.closePath(); g.fill();
-      g.fillStyle = 'rgba(120,60,30,0.6)';   // (a little rust in it)
-      g.beginPath(); g.arc(m.x + m.r * 0.2, m.y + m.r * 0.2, m.r * 0.45, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = 'rgba(230,230,225,0.35)'; g.lineWidth = 0.4;
+      g.beginPath(); g.moveTo(-m.len * 0.6, -0.3); g.lineTo(m.len * 0.6, 0.2); g.stroke();
       break;
     }
-    case 'dent': {
-      // shadow on the top-left, light on the bottom-right: a hollow
-      const sh = g.createRadialGradient(m.x - m.r * 0.3, m.y - m.r * 0.3, 0, m.x, m.y, m.r);
-      sh.addColorStop(0, 'rgba(0,0,0,0.45)'); sh.addColorStop(0.6, 'rgba(0,0,0,0.18)'); sh.addColorStop(1, 'rgba(0,0,0,0)');
-      g.fillStyle = sh;
-      g.beginPath(); g.arc(m.x, m.y, m.r, 0, Math.PI * 2); g.fill();
-      const li = g.createRadialGradient(m.x + m.r * 0.45, m.y + m.r * 0.45, 0, m.x + m.r * 0.45, m.y + m.r * 0.45, m.r * 0.6);
-      li.addColorStop(0, 'rgba(255,255,255,0.3)'); li.addColorStop(1, 'rgba(255,255,255,0)');
-      g.fillStyle = li;
-      g.beginPath(); g.arc(m.x + m.r * 0.45, m.y + m.r * 0.45, m.r * 0.6, 0, Math.PI * 2); g.fill();
+    case 'dent':
+      dent(g, m.x, m.y, m.r, m.squash, m.a, m.depth);
+      break;
+    case 'crumple': {
+      // pushed in from the corner: a deep dent half off the body, with soft folds across it
+      const out = Math.atan2(m.ny, m.nx);
+      dent(g, m.x + m.nx * m.r * 0.4, m.y + m.ny * m.r * 0.4, m.r * 1.1, 0.75, out + Math.PI / 2, 1.3);
+      g.translate(m.x, m.y); g.rotate(out);
+      for (let k = 0; k < m.folds; k++) {
+        // a fold: a light ridge with its shadow beside it, running in from the outline
+        const off = (k - (m.folds - 1) / 2) * m.r * 0.55 + (n(k) - 0.5) * 2, bend = (n(k + 4) - 0.5) * 4, len = m.r * (0.8 + n(k + 2) * 0.5);
+        for (const [dy, col, a] of [[1, '0,0,0', 0.22], [0, '255,255,255', 0.3]]) {
+          g.strokeStyle = `rgba(${col},${a})`; g.lineWidth = 1.4; g.lineCap = 'round';
+          g.beginPath(); g.moveTo(m.r * 0.9, off + dy); g.quadraticCurveTo(m.r * 0.9 - len / 2, off + bend + dy, m.r * 0.9 - len, off + dy * 0.5); g.stroke();
+        }
+      }
       break;
     }
-    case 'crack':
-      g.strokeStyle = 'rgba(20,15,10,0.8)';
-      g.lineWidth = 1.2;
-      g.beginPath();
-      m.pts.forEach(([x, y], k) => (k ? g.lineTo(x, y) : g.moveTo(x, y)));
-      g.stroke();
+    case 'dust':
+      g.scale(1, 0.6);
+      blob(g, m.x, m.y / 0.6, m.r, DUST, 0.18);
+      break;
+    case 'film':
+      g.fillStyle = `rgba(${DUST},${m.a})`;
+      g.fillRect(0, 0, w, h);
       break;
     case 'glass':
-      g.strokeStyle = 'rgba(255,255,255,0.85)';
-      g.lineWidth = 0.8;
+      g.strokeStyle = 'rgba(255,255,255,0.4)';
+      g.lineWidth = 0.5;
       for (let k = 0; k < m.rays; k++) {
-        const a = (k + m.seed) / m.rays * Math.PI * 2, len = 8 + ((m.seed * 53 * (k + 1)) % 1) * 10;
+        const a = (k + n(k)) / m.rays * Math.PI * 2, len = 5 + n(k + 3) * 8;
         g.beginPath(); g.moveTo(m.x, m.y);
-        g.lineTo(m.x + Math.cos(a) * len * 0.5 + Math.sin(a) * 1.5, m.y + Math.sin(a) * len * 0.5);
+        g.lineTo(m.x + Math.cos(a) * len * 0.5 + Math.sin(a), m.y + Math.sin(a) * len * 0.5);
         g.lineTo(m.x + Math.cos(a) * len, m.y + Math.sin(a) * len);
         g.stroke();
       }
-      g.beginPath(); g.arc(m.x, m.y, 3, 0, Math.PI * 2); g.stroke();
-      break;
-    case 'soot': {
-      const s = g.createRadialGradient(m.x, m.y, 0, m.x, m.y, m.r);
-      s.addColorStop(0, 'rgba(15,10,8,0.6)'); s.addColorStop(1, 'rgba(15,10,8,0)');
-      g.fillStyle = s;
-      g.beginPath(); g.arc(m.x, m.y, m.r, 0, Math.PI * 2); g.fill();
-      break;
-    }
-    case 'grime':
-      g.fillStyle = `rgba(25,18,12,${m.a})`;
-      g.fillRect(0, 0, w, h);
       break;
   }
+  g.restore();
 }
 
-const maps = new Map();     // body art -> its map and marks
-const pictures = new Map(); // body art -> [stage] -> canvas
+const maps = new Map();     // body -> its map and marks
+const pictures = new Map(); // body art -> [stage] -> frame
 
 /**
  * The body frame `f` (one paint of one body, as `Renderer.frame` takes it) with the marks of

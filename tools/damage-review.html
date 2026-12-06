@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Damage looks</title>
+  <style>
+    body { margin: 0; padding: 16px; background: #8fb3c9; font: 14px system-ui, sans-serif; color: #123; }
+    h1 { font-size: 18px; margin: 0 0 4px; }
+    p { margin: 0 0 12px; max-width: 70ch; }
+    .bar { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+    table { border-collapse: collapse; }
+    th { font-weight: 600; padding: 4px 8px; text-align: center; }
+    td { padding: 6px; text-align: center; vertical-align: middle; }
+    td canvas { display: block; margin: 0 auto; }
+    .sky td:nth-child(n+2) { background: linear-gradient(#a9c8dc, #dfc9a8); }
+  </style>
+</head>
+<body>
+  <h1>Damage looks</h1>
+  <p>Each body at each stage of damage (src/render-damage.js), shown big and, below it, about the size
+    it is in the game. Not drawn in 2006 Mode.</p>
+  <div class="bar">
+    <label>Paint <select id="paint"></select></label>
+    <label>Size <select id="zoom"><option value="2">2x</option><option value="3" selected>3x</option><option value="4">4x</option></select></label>
+  </div>
+  <table id="grid"></table>
+  <script type="module">
+    import { loadAssets } from '../src/assets.js';
+    import { damagedFrame, DAMAGE_STAGES, WRECKED_STAGE } from '../src/render-damage.js';
+    const a = await loadAssets('../assets/');
+    const paintSel = document.getElementById('paint'), zoomSel = document.getElementById('zoom');
+    const nPaints = a.paints[0].length;
+    paintSel.innerHTML = '<option value="-1">each body\'s own</option>' + Array.from({ length: nPaints }, (_, k) => `<option value="${k}">${k}</option>`).join('');
+    const heads = ['none', ...DAMAGE_STAGES.map((d) => `${d}+`), 'wrecked'];
+    function draw() {
+      const zoom = +zoomSel.value, pk = +paintSel.value;
+      const grid = document.getElementById('grid');
+      grid.innerHTML = `<tr><th></th>${heads.map((h) => `<th>${h}</th>`).join('')}</tr>`;
+      for (let b = 0; b < a.paints.length; b++) {
+        const tr = document.createElement('tr');
+        tr.className = 'sky';
+        tr.innerHTML = `<th>body ${b}</th>`;
+        const paint = pk < 0 ? b : pk;
+        for (let s = 0; s <= WRECKED_STAGE; s++) {
+          const f = damagedFrame(a.paints[b][paint], b, s, a.paints[b][0]);
+          const td = document.createElement('td');
+          for (const z of [zoom, 0.7 * devicePixelRatio]) {
+            const c = document.createElement('canvas');
+            c.width = Math.ceil(f.img.width * z); c.height = Math.ceil(f.img.height * z);
+            c.style.width = `${c.width / devicePixelRatio}px`;
+            const g = c.getContext('2d');
+            g.imageSmoothingQuality = 'high';
+            g.drawImage(f.img, 0, 0, c.width, c.height);
+            td.appendChild(c);
+          }
+          tr.appendChild(td);
+        }
+        grid.appendChild(tr);
+      }
+    }
+    paintSel.onchange = zoomSel.onchange = draw;
+    draw();
+  </script>
+</body>
+</html>
