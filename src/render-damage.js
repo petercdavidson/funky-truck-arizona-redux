@@ -63,7 +63,13 @@ function bodyMap(img) {
   // corners: edge points out at the ends and the top, where a tumbling truck lands
   const xs = edge.map((p) => p[0]), lo = Math.min(...xs), hi = Math.max(...xs);
   const corner = edge.filter(([x, y]) => x < lo + w * 0.15 || x > hi - w * 0.15 || y < h * 0.3);
-  return { w, h, solid, edge, corner: corner.length ? corner : edge, glass };
+  // (the windows as a mask, so a cracked window's cracks stay on the glass)
+  const glassMask = document.createElement('canvas');
+  glassMask.width = w; glassMask.height = h;
+  const gm = glassMask.getContext('2d');
+  gm.fillStyle = '#fff';
+  for (const [x, y] of glass) gm.fillRect(x, y, 1, 1);
+  return { w, h, solid, edge, corner: corner.length ? corner : edge, glass, glassMask };
 }
 
 /** The marks for one body: each stage's list of things to paint. */
@@ -147,7 +153,7 @@ function dent(g, x, y, r, squash, a, depth = 1, seed = 0.5) {
     // (the light's from above whichever way the dent's turned)
     g.rotate(-a);
     const gr = g.createLinearGradient(0, -r, 0, r);
-    gr.addColorStop(0, `rgba(0,0,0,${0.13 * depth})`);
+    gr.addColorStop(0, `rgba(0,0,0,${0.13 * depth * (1 + 0.8 * light)})`);
     gr.addColorStop(0.45, 'rgba(0,0,0,0.03)');
     gr.addColorStop(0.6, 'rgba(255,255,255,0)');
     gr.addColorStop(0.92, `rgba(255,255,255,${0.12 * depth})`);
@@ -159,7 +165,13 @@ function dent(g, x, y, r, squash, a, depth = 1, seed = 0.5) {
   g.restore();
 }
 
-function paint(g, m, w, h) {
+/**
+ * How light the paint is (0: mid or darker, 1: white): on a light paint the shading and bare
+ * metal are drawn stronger, as they'd show up as much as on the others. Set for each picture.
+ */
+let light = 0;
+
+function paint(g, m, w, h, map) {
   const n = (k) => (m.seed * 9301 * (k + 1) + 0.137 * k) % 1;   // (the mark's own numbers)
   g.save();
   switch (m.kind) {
@@ -178,7 +190,7 @@ function paint(g, m, w, h) {
       g.translate(m.x, m.y); g.rotate(m.a);
       // bare metal in a ragged streak along the edge, a soft rim of dulled paint round it
       g.save(); g.scale(1, 0.45); blob(g, 0, 0, m.len, '200,198,190', 0.22); g.restore();
-      g.fillStyle = 'rgba(178,176,170,0.6)';
+      { const v = Math.round(178 - 45 * light); g.fillStyle = `rgba(${v},${v - 2},${v - 8},${0.6 + 0.15 * light})`; }
       g.beginPath();
       const k = 8;
       for (let i = 0; i <= k; i++) { const t = i / k; g.lineTo((t - 0.5) * m.len * 1.6, -m.wid * (0.4 + 0.6 * n(i)) * Math.sin(Math.PI * t)); }
@@ -199,7 +211,7 @@ function paint(g, m, w, h) {
       for (let k = 0; k < m.folds; k++) {
         // a fold: a light ridge with its shadow beside it, running in from the outline
         const off = (k - (m.folds - 1) / 2) * m.r * 0.55 + (n(k) - 0.5) * 2, bend = (n(k + 4) - 0.5) * 4, len = m.r * (0.8 + n(k + 2) * 0.5);
-        for (const [dy, col, a] of [[1, '0,0,0', 0.22], [0, '255,255,255', 0.3]]) {
+        for (const [dy, col, a] of [[1, '0,0,0', 0.22 * (1 + light)], [0, '255,255,255', 0.3]]) {
           g.strokeStyle = `rgba(${col},${a})`; g.lineWidth = 1.4; g.lineCap = 'round';
           g.beginPath(); g.moveTo(m.r * 0.9, off + dy); g.quadraticCurveTo(m.r * 0.9 - len / 2, off + bend + dy, m.r * 0.9 - len, off + dy * 0.5); g.stroke();
         }
@@ -208,25 +220,41 @@ function paint(g, m, w, h) {
     }
     case 'dust':
       g.scale(1, 0.6);
-      blob(g, m.x, m.y / 0.6, m.r, DUST, 0.18);
+      blob(g, m.x, m.y / 0.6, m.r, DUST, 0.18 + 0.1 * light);
       break;
     case 'film':
-      g.fillStyle = `rgba(${DUST},${m.a})`;
+      g.fillStyle = `rgba(${DUST},${m.a * (1 + light)})`;
       g.fillRect(0, 0, w, h);
       break;
-    case 'glass':
-      g.strokeStyle = 'rgba(255,255,255,0.4)';
-      g.lineWidth = 0.5;
+    case 'glass': {
+      // drawn apart and cut to the window's shape, then laid on
+      const t = document.createElement('canvas');
+      t.width = w; t.height = h;
+      const tg = t.getContext('2d');
+      tg.strokeStyle = 'rgba(255,255,255,0.4)';
+      tg.lineWidth = 0.5;
       for (let k = 0; k < m.rays; k++) {
         const a = (k + n(k)) / m.rays * Math.PI * 2, len = 5 + n(k + 3) * 8;
-        g.beginPath(); g.moveTo(m.x, m.y);
-        g.lineTo(m.x + Math.cos(a) * len * 0.5 + Math.sin(a), m.y + Math.sin(a) * len * 0.5);
-        g.lineTo(m.x + Math.cos(a) * len, m.y + Math.sin(a) * len);
-        g.stroke();
+        tg.beginPath(); tg.moveTo(m.x, m.y);
+        tg.lineTo(m.x + Math.cos(a) * len * 0.5 + Math.sin(a), m.y + Math.sin(a) * len * 0.5);
+        tg.lineTo(m.x + Math.cos(a) * len, m.y + Math.sin(a) * len);
+        tg.stroke();
       }
+      tg.globalCompositeOperation = 'destination-in';
+      tg.drawImage(map.glassMask, 0, 0);
+      g.drawImage(t, 0, 0);
       break;
+    }
   }
   g.restore();
+}
+
+/** How light the paint drawn on `g` is (see `light`): its solid pixels' average brightness. */
+function lightness(g, w, h) {
+  const d = g.getImageData(0, 0, w, h).data;
+  let sum = 0, n = 0;
+  for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 200) { sum += (d[i] + d[i + 1] + d[i + 2]) / 3; n++; }
+  return n ? Math.min(1, Math.max(0, (sum / n - 165) / 55)) : 0;
 }
 
 const maps = new Map();     // body -> its map and marks
@@ -253,8 +281,9 @@ export function damagedFrame(f, bodyIndex, stage, base = f) {
   c.width = w; c.height = h;
   const g = c.getContext('2d');
   g.drawImage(f.img, 0, 0);
+  light = lightness(g, w, h);
   g.globalCompositeOperation = 'source-atop';
-  for (let s = 0; s < stage; s++) for (const m of info.marks[s]) paint(g, m, w, h);
+  for (let s = 0; s < stage; s++) for (const m of info.marks[s]) paint(g, m, w, h, info.map);
   return (byStage[stage] = { ...f, img: c });
 }
 
