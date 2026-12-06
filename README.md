@@ -106,7 +106,7 @@ pulls the camera out with it at once. If the pieces spread further than 8 times 
 it stays centred where it would be to show them all. `CRASH_CAM` in `src/game.js`.
 
 **One Button** (the Controls option: Standard, Pedals on a touchscreen, or One Button): one button drives on the
-ground and tilts the truck back in the air. On a keyboard it's Space or the up arrow (the other
+ground and tilts the truck back in the air (in Sandbox with an Autopilot on, which levels the truck in the air for you, it just drives). On a keyboard it's Space or the up arrow (the other
 arrow keys do nothing); on a touchscreen the pedals go and holding anywhere on the screen is the
 button. It works in every mode, 2006 Mode included (it does nothing the arrow keys can't). It also helps you balance: with both wheels on
 the ground and tipped more than 45° (nose down, or nose up as on a steep climb), holding the button
@@ -170,7 +170,7 @@ Battle Mode and Rally Mode are out of the game for now; they are kept, playable,
 Sandbox is in the **Play** menu's list of modes. Its screen sets things up, and **Tweaks** in the pause menu
 changes them during a run (they take effect at once); the pause menu's **Sandbox Menu** goes back to this screen and **Quit to Menu** to the title. They're saved. Each has − and + buttons, and
 tapping the value in between lists every choice to pick from. Anything changed from normal shows in
-gold. Rival Cars, Enemy Cars and Autopilot have a little (i) button beside them that says what they do:
+gold. Rival Cars, Enemy Cars, Rocks, Plants and Autopilot have a little (i) button beside them that says what they do:
 
 | Setting | Choices |
 | --- | --- |
@@ -186,7 +186,8 @@ gold. Rival Cars, Enemy Cars and Autopilot have a little (i) button beside them 
 | Enemy Cars | 0 to 8 trucks coming at you, to dodge or take out with missiles, rams and stomps (your missiles go for an enemy car first, then a rival car, and a bird only with neither ahead in range) |
 | Birds | None, A Few, Lots, Tons: they fly across the sky, over the hills, high enough that a truck with a wheel on the ground can't reach them (it takes a bit of air); knock them out of it, or shoot them down (missiles home in on them; a hit one squawks, once for a missile however many it gets; a wrecked truck's loose wheels and body knock them down too). They never slow you down |
 | Tumbleweeds | None, A Few, Lots, Tons: a little smaller than a tyre, sitting on the ground, rolling down slopes and coming to rest in piles; light and airy: hit one and it's pushed along (with a rustle), land on one that's on the ground (in the air it's only bumped) and it shoots up and out by whichever end of the truck it's nearer, forwards or backwards, further the harder you land, and a blast throws it a long way; one under the truck slides out from under it; in the air they float down and soon stop spinning; a missile that meets one blows up on it (missiles never aim for them) |
-| Terrain Extras | None (the default), A Few, Lots: rocks, cactuses and bushes standing on the ground, in the same places every time (on gentle enough ground under open sky, clear of the start, the finish and the run-ups to steep faces). Rocks are part of the ground: drive over them. Cactuses and bushes are rooted: hit one gently and it stops you; hard enough and it comes out, goes flying, drops down behind the ground and is gone (it's back when you restart). It takes about 14 km/h for a bush (or just a push), 25 for a barrel cactus, 31 for a clump and 34 for the tallest; solid hits wear their roots down, so a few goes do it too, and missiles uproot them all. One on its way touches nothing |
+| Rocks | None (the default), A Few, Lots, Tons: rocks standing on the ground, in the same places every time (on gentle enough ground under open sky, not in a dip, clear of the start, the finish and the run-ups to steep faces). They're part of the ground: drive over them. They stand no closer together than every fifth column, so a truck can't be wedged between two |
+| Plants | None (the default), A Few, Lots, Tons (side by side): cactuses and bushes standing on the ground, in the same places every time, never beside a rock. They're rooted: hit one gently and it stops you; hard enough and it comes out, goes flying, drops down behind the ground and is gone (it's back when you restart). It takes about 14 km/h for a bush (or just a push), 25 for a barrel cactus, 31 for a clump and 34 for the tallest; solid hits wear their roots down, so a few goes do it too, and missiles uproot them all. One on its way touches nothing |
 | Autopilot | Off; Land Level (tilts the truck in the air to land on its wheels); Cruise (that, and holds the gas); Drive Itself (drives as the rival cars do: leans to keep its nose down on climbs, backs up for a run-up when it's stuck, turns itself back over). Whatever you press takes over that much of it |
 | Slow Motion | Off, Half, Quarter |
 | Hitboxes | show what the physics sees: the ground's collision lines (orange where they scrape the cab), the wheels and the cab's roof probe (all that touches the ground), the circles trucks bump each other with (when there are other cars), and a wreck's pieces. With birds or tumbleweeds about, their hitboxes too: magenta and dashed, what the truck hits them with (and the truck's own circles for that: its tyres the size that meets the ground, its body and its chassis), yellow where they touch the ground. Terrain extras' outlines: rocks orange, plants magenta. The wheels and probe are really points (the dots) kept off the dashed line, the ground pushed out by 21.5 px; on smooth ground that's the same as a 21.5 px circle, but at a corner the original game joins the pushed-out lines short, so a wheel settles into a V and cuts into a peak a little |
@@ -310,7 +311,7 @@ plays one back on screen as a Stages run.
 | `tools/make-wreck-shapes.mjs` | Traces each body sprite's outline into `src/wreck-shapes.js`: serve the repo, then `node tools/make-wreck-shapes.mjs`. |
 | `src/battle.js` | Sandbox's rival and enemy cars, collisions between trucks, missiles and explosions, your boost and jump. |
 | `src/render-battle.js` | Drawing Sandbox's cars, missiles and explosions, and its HUD. |
-| `src/extras.js` | Sandbox's terrain extras: rocks, cactuses and bushes (their art, shrunk, and their outlines, `src/extra-shapes.js`, are made by `tools/make-extras.mjs`). |
+| `src/extras.js` | Sandbox's terrain extras (the Rocks and Plants settings): rocks, cactuses and bushes (their art, shrunk, and their outlines, `src/extra-shapes.js`, are made by `tools/make-extras.mjs`). |
 | `src/sandbox.js` | Sandbox Mode's settings, putting them into the game, and its cars (placing and looping them). |
 | `src/tricks.js` | Spots tricks (flips, airtime, wheelies, clean landings) and scores them in chains. |
 | `src/stats.js` | The High Scores screen's records and totals: counting, and checking what's read back from storage. |

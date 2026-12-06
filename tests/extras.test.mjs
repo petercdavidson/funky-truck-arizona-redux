@@ -12,11 +12,11 @@ import { defaultSandbox, SANDBOX_ROW } from '../src/sandbox.js';
 
 const read = (f) => JSON.parse(readFileSync(new URL(`../assets/${f}.json`, import.meta.url)));
 const data = { ...read('levels'), stunts: read('stunts').map(unpackLevel) };
-const FLAT = 13, KICKER_RUN = 11, LOTS = SANDBOX_ROW.extras.choices.length - 1;
+const FLAT = 13, KICKER_RUN = 11, LOTS = 2;
 
 function sandbox(course, extras = LOTS, more = {}, seed = 5) {
   const g = new Game(data, { random: () => ((seed = (seed * 16807) % 2147483647) / 2147483647) });
-  Object.assign(g.sandbox, { course, extras, birds: 0, weeds: 0 }, more);
+  Object.assign(g.sandbox, { course, rocks: extras, plants: extras, birds: 0, weeds: 0 }, more);
   g.startSandbox();
   return g;
 }
@@ -35,14 +35,15 @@ function facing(kind, back, v) {
 }
 
 test('terrain extras are off by default, and off, there are none and nothing changes', () => {
-  assert.equal(SANDBOX_ROW.extras.choices[defaultSandbox().extras][0], 0);
+  assert.equal(SANDBOX_ROW.rocks.choices[defaultSandbox().rocks][0], 0);
+  assert.equal(SANDBOX_ROW.plants.choices[defaultSandbox().plants][0], 0);
   const g = sandbox(5, 0);
   assert.equal(g.extras.standing.length, 0);
   assert.equal(g.extras.at(500, 500, 1e4, true), null);
   const n = g.world.segs.length;
-  g.setSandbox('extras', LOTS);
+  g.setSandbox('rocks', LOTS); g.setSandbox('plants', LOTS);
   assert.ok(g.extras.standing.length > 10 && g.world.segs.length > n, 'on at once');
-  g.setSandbox('extras', 0);
+  g.setSandbox('rocks', 0); g.setSandbox('plants', 0);
   assert.equal(g.extras.standing.length, 0);
   assert.equal(g.world.segs.length, n, 'and off again, rocks and all');
   // no other mode has any
@@ -174,7 +175,7 @@ test('with no gravity, or far out of view, they go too; turning extras off clear
   assert.equal(X.loose.length, 0, 'floated off the top');
   const f = facing('bush', 200, 0);
   f.g.extras.uproot(f.e).launch(0, 0, 0);
-  f.g.setSandbox('extras', 0);
+  f.g.setSandbox('rocks', 0); f.g.setSandbox('plants', 0);
   assert.equal(f.g.extras.loose.length, 0);
 });
 
@@ -497,4 +498,32 @@ test('an upside-down truck doesn\'t launch what\'s over it: between its wheels, 
   const floor = { collide: () => ({ x: w.x, y: w.y, nx: 0, ny: -1 }), down: () => null };
   C.step(t, { cx, cy: ground, hw: 1e4, hh: 1e4 }, floor, floor);
   assert.ok(w.vy > -2, `${w.vy.toFixed(1)} px a step`);
+});
+
+test('rocks and plants are separate settings, each up to Tons; Terrain Extras saved before carries over', () => {
+  const count = (g) => ({ rocks: g.extras.standing.filter((e) => e.kind === 'rock').length, plants: g.extras.standing.filter((e) => e.kind !== 'rock').length });
+  let more = 0;
+  for (const course of [0, 1, 5, FLAT]) {
+    const rocksOnly = count(sandbox(course, 0, { rocks: 3 })), plantsOnly = count(sandbox(course, 0, { plants: 3 }));
+    assert.equal(rocksOnly.plants, 0); assert.equal(plantsOnly.rocks, 0);
+    const lots = count(sandbox(course, LOTS)), tons = count(sandbox(course, 3));
+    assert.ok(tons.rocks >= lots.rocks && tons.plants > lots.plants, `course ${course}: Tons has more`);
+    more += tons.rocks + tons.plants - lots.rocks - lots.plants;
+    // no plant beside a rock
+    const g = sandbox(course, 3);
+    for (const e of g.extras.standing) if (e.kind === 'rock') for (const d of [-1, 1]) assert.ok(!g.extras.spots.get(e.key + d), 'nothing beside a rock');
+  }
+  assert.ok(more > 40, `Tons adds plenty (${more})`);
+  const old = new Game(data, { store: { get: (k) => (k === 'sandbox' ? { ...defaultSandbox(), rocks: undefined, plants: undefined, extras: 1 } : null), set() {} } });
+  assert.equal(old.sandbox.rocks, 1); assert.equal(old.sandbox.plants, 1);
+});
+
+test('one button with the Autopilot on: in the air it only drives (the autopilot levels the truck)', () => {
+  for (const autopilot of [0, 1]) {
+    const g = sandbox(FLAT, 0, { autopilot });
+    g.oneButton = true; g.keys.one = true; g.airSteps = 10;
+    const k = g.oneButtonKeys();
+    if (autopilot) { assert.equal(k.left, false); assert.equal(k.up, true); }
+    else { assert.equal(k.left, true); assert.equal(k.up, false); }
+  }
 });

@@ -414,7 +414,7 @@ export const BUTTONS = {
 };
 
 export const TALL_W = 360;
-export const TALL_H = { title: 680, modes: 680, classicSelect: 600, stats: 800, options: 670, padMap: 640, pauseOptions: 620, cameraOptions: 620, pauseCamera: 620, help: 560, garage: 580, trialSelect: 620, sandbox: 764, sandboxStats: 680, sandboxTweaks: 728, stageEditor: 480, stageLoad: 620, paused: 460, gameOver: 330 };
+export const TALL_H = { title: 680, modes: 680, classicSelect: 600, stats: 800, options: 670, padMap: 640, pauseOptions: 620, cameraOptions: 620, pauseCamera: 620, help: 560, garage: 580, trialSelect: 620, sandbox: 800, sandboxStats: 680, sandboxTweaks: 764, stageEditor: 480, stageLoad: 620, paused: 460, gameOver: 330 };
 /** The tall layouts are used once the view is at least this tall (in stage units, 576 across). */
 export const TALL_FROM = 576;
 const T_BIG = { size: 15 }, T_SMALL = { small: true, size: 12.5 };

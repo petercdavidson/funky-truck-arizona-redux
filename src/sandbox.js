@@ -36,8 +36,10 @@ export const SANDBOX_ROWS = [
     info: 'Trucks coming at you, firing missiles of their own. Take them out with your missiles, by ramming them, or by landing on them (a stomp). Their missiles can\'t wreck you (Sandbox has no damage) and you can shoot them down. Your missiles go for enemy cars first, then rival cars, then birds.' },
   { key: 'birds', name: 'Birds', choices: [[0, 'None'], [8, 'A Few'], [18, 'Lots'], [40, 'Tons']], dflt: 1 },
   { key: 'weeds', name: 'Tumbleweeds', choices: [[0, 'None'], [3, 'A Few'], [8, 'Lots'], [20, 'Tons']], dflt: 1 },
-  { key: 'extras', name: 'Terrain Extras', choices: [[0, 'None'], [0.15, 'A Few'], [1, 'Lots']], dflt: 0,
-    info: 'Rocks, cactuses and bushes standing on the ground. Rocks are part of the ground: drive over them. Cactuses and bushes are rooted: hit one too gently and it stops you, hard enough and it comes out, goes flying and drops away behind the ground. A bush gives way to a push, the tallest cactus needs a run at it, and missiles uproot them all. They stand in the same places every time.' },
+  { key: 'rocks', name: 'Rocks', choices: [[0, 'None'], [0.1, 'A Few'], [0.25, 'Lots'], [1, 'Tons']], dflt: 0,
+    info: 'Rocks standing on the ground. They\'re part of the ground: drive over them. They never stand close enough together to wedge a truck between them. They stand in the same places every time.' },
+  { key: 'plants', name: 'Plants', choices: [[0, 'None'], [0.15, 'A Few'], [1, 'Lots'], [2, 'Tons']], dflt: 0,
+    info: 'Cactuses and bushes standing on the ground, rooted: hit one too gently and it stops you, hard enough and it comes out, goes flying and drops away behind the ground. A bush gives way to a push, the tallest cactus needs a run at it, and missiles uproot them all. With Tons they stand side by side. They stand in the same places every time.' },
   { key: 'autopilot', name: 'Autopilot', choices: [['off', 'Off'], ['level', 'Land Level'], ['cruise', 'Cruise'], ['drive', 'Drive Itself']], dflt: 0,
     info: 'Land Level tilts the truck in the air so it lands on its wheels. Cruise does that and holds the gas down for you. Drive Itself drives as the rival cars do: it leans to keep its nose down on climbs, backs up for a run-up when it\'s stuck, and turns itself back over. Whatever you press takes over that much of it.' },
   { key: 'slow', name: 'Slow Motion', choices: [[1, 'Off'], [0.5, 'Half'], [0.25, 'Quarter']], dflt: 0 },
@@ -57,6 +59,8 @@ export function validSandbox(v, courses = 13) {
   if (!v || typeof v !== 'object') return s;
   // (saved before 1.24.26, Boost Power had ×½ first: one choice further along)
   if (!v.boost1 && Number.isInteger(v.boostPower)) v = { ...v, boostPower: Math.max(0, v.boostPower - 1) };
+  // (saved before 1.26.15, rocks and plants were one setting, Terrain Extras: None, A Few, Lots)
+  if (Number.isInteger(v.extras) && v.extras >= 0 && v.extras < 3 && v.rocks === undefined && v.plants === undefined) v = { ...v, rocks: v.extras, plants: v.extras };
   for (const r of SANDBOX_ROWS) {
     const n = r.key === 'course' ? courses : r.choices.length;
     if (Number.isInteger(v[r.key]) && v[r.key] >= 0 && v[r.key] < n) s[r.key] = v[r.key];
@@ -91,7 +95,7 @@ export function applySandbox(game) {
   t.springK = v('springs');
   if (game.wreck) game.wreck.gravity = t.gravity;
   game.critters?.setCounts(v('birds'), v('weeds'));
-  game.extras?.set(v('extras'));
+  game.extras?.set(v('rocks'), v('plants'));
   const b = game.battle;
   if (!b) return;
   Object.assign(b.tune, sandboxTune(v));
@@ -253,6 +257,9 @@ export function updateAutopilot(game) {
   a.roof = Math.abs(t.bodyRot) > 100 ? a.roof + 1 : 0;
   if (a.roof > AUTO.flipAfter && game.canUpright) { a.roof = 0; game.upright(); }
 }
+
+/** Whether Sandbox's Autopilot is on (any of its settings: they all level the truck in the air). */
+export const autopilotOn = (game) => game.mode === 'sandbox' && sandboxValue(game.sandbox, 'autopilot') !== 'off';
 
 export function autopilotKeys(game, k) {
   const mode = game.mode === 'sandbox' ? sandboxValue(game.sandbox, 'autopilot') : 'off';

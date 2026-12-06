@@ -44,14 +44,14 @@ const PLANTS = Object.keys(EXTRA_KINDS).filter((k) => EXTRA_KINDS[k].strength);
 
 export const EXTRAS = {
   size: [0.85, 0.3],       // how big: at least this (times the art's size), and up to this much more
-  rockEvery: 5,            // rocks only stand in every so many columns (so never close enough together to wedge a truck)
-  rocks: 0.75,             // ...and this share of what stands there are rocks
+  rockEvery: 5,            // rocks only stand in every so many columns (so never close enough together to wedge a truck), and no plant beside one
   startClear: 330,         // px either side of the start
   finishClear: 200,        // px before the finish line
   runUp: 7, steep: 90,     // none but bushes this many columns before ground climbing more than this many px a column (54°)
   brow: 3, brisk: 36,      // none with a `climb` this many columns after ground climbing more than this many px a column (29°): just over a hill's top, a truck has no speed left
   sink: 3,                 // px the foot is sunk into the ground (they're drawn behind it)
   rough: 5,                // px the ground under the foot may be off a straight line
+  hollow: [[96, 128], 12], // no rock with ground this far either side (px) higher than this over its line: in a dip, a truck's wheels on the rises either side would leave it perched on the rock
   relax: 0.9,              // the share of the strain on its roots a plant keeps each step
   down: 0.35,              // how much a push straight down strains them (a push sideways: 1)
   give: 0.15,              // the share of its speed into a rooted plant a truck bounces back with...
@@ -145,7 +145,8 @@ export class Extras {
   /** @param game  the Game (its level, worlds, trucks and view) */
   constructor(game) {
     this.game = game;
-    this.chance = 0;
+    this.rocks = 0;              // how likely each rock's column is to have one
+    this.plants = 0;             // how likely each column is to have a plant (over 1: and side by side too)
     this.spots = new Map();      // what stands in each column looked at so far: an extra, or null (see `key`)
     this.gone = new Set();       // the columns whose plant has been uprooted
     this.loose = [];             // uprooted plants on their way out of sight (Loose)
@@ -157,16 +158,23 @@ export class Extras {
   /** What's standing: rocks and rooted plants. */
   get standing() { return [...this.spots.values()].filter(Boolean); }
 
-  /** How many there are: `chance`, how likely each column is to have one (0: none at all, and any still flying go too). */
-  set(chance) {
-    if (chance === this.chance) return;
+  /** Whether there are any (rocks or plants). */
+  get on() { return this.rocks > 0 || this.plants > 0; }
+
+  /**
+   * How many there are: `rocks`, how likely each of rocks' columns is to have one, and `plants`,
+   * how likely any column is to have a plant (with no plant beside it; over 1, side by side too).
+   * 0 plants: none, and any still flying go too.
+   */
+  set(rocks, plants) {
+    if (rocks === this.rocks && plants === this.plants) return;
     const before = new Set(this.standing.map((e) => e.key));
-    this.chance = chance;
+    this.rocks = rocks; this.plants = plants;
     this.spots.clear();
-    if (!chance) { this.gone.clear(); this.loose = []; }
+    if (!plants) { this.gone.clear(); this.loose = []; }
     this.fill();
     // Switched on (or turned up) during a run: no plant comes in on top of a truck.
-    if (chance) for (const car of this.cars()) for (const [k, e] of this.spots) {
+    if (plants) for (const car of this.cars()) for (const [k, e] of this.spots) {
       if (e && !before.has(k) && e.kind !== 'rock' && deepest(e.pts, car.circles)) { this.spots.set(k, null); this.gone.add(k); }
     }
     this.game.remakeWorlds();
@@ -174,7 +182,7 @@ export class Extras {
 
   /** Put extras in the columns of the level as it is now that haven't been looked at yet. */
   fill() {
-    if (!this.chance) return;
+    if (!this.on) return;
     const L = this.game.levelData, off = this.offset;
     for (let gx = 3; gx < L.width - 12; gx++) if (!this.spots.has(gx + off)) this.spots.set(gx + off, this.place(gx, gx + off));
   }
@@ -189,12 +197,14 @@ export class Extras {
     const name = (c) => (loop && c >= loop.from ? loop.from + (c - loop.from) % loop.period : c);
     if (loop && name(gx) < loop.from + 2) return null;
     const seed = 70 + (g.onCourse ? 0 : g.level), H = (n, c = key) => hash2(name(c), n, seed);
-    // (the lowest of its neighbours' too: never two side by side)
-    const h = H(1);
-    if (h >= this.chance || H(1, key - 1) < h || H(1, key + 1) <= h) return null;
-    const rocky = (((name(key) % X.rockEvery) + X.rockEvery) % X.rockEvery) === 2;
+    // A rock: only in every so many columns. Otherwise a plant, never beside a rock, and unless
+    // there are more than 1, the lowest of its neighbours' too: never two side by side.
+    const rock = (c) => (((name(c) % X.rockEvery) + X.rockEvery) % X.rockEvery) === 2 && H(2, c) < this.rocks;
     let kind = 'rock';
-    if (!rocky || H(2) >= X.rocks) {
+    if (!rock(key)) {
+      const h = H(1);
+      if (h >= this.plants || rock(key - 1) || rock(key + 1)) return null;
+      if (this.plants <= 1 && (H(1, key - 1) < h || H(1, key + 1) <= h)) return null;
       let pick = H(3);
       kind = PLANTS.find((k) => (pick -= EXTRA_KINDS[k].weight) < 0) || PLANTS[0];
     }
@@ -219,6 +229,11 @@ export class Extras {
     for (const d of [-1, 1]) for (const reach of [half + 12, half + 34]) {
       const y = at(d * reach);
       if (y === null || Math.abs(y - (mid + Math.tan(slope) * d * reach)) > 26) return null;
+    }
+    // ...not a rock in a dip...
+    if (kind === 'rock') for (const d of [-1, 1]) for (const reach of X.hollow[0]) {
+      const y = at(d * reach);
+      if (y !== null && mid + Math.tan(slope) * d * reach - y > X.hollow[1]) return null;
     }
     // ...and not where trucks need a run-up.
     for (let c = 0; c < X.runUp && kind !== 'bush'; c++) {
@@ -340,7 +355,7 @@ export class Extras {
 
   /** One step: what's hit, and the uprooted ones flying and falling. */
   step() {
-    if (!this.chance) return;
+    if (!this.on) return;
     const g = this.game, X = EXTRAS;
     for (const e of this.spots.values()) {
       if (!e || e.kind === 'rock' || (!e.strain && !e.lean && !e.leanV && !e.perched)) continue;
@@ -437,7 +452,7 @@ export class Extras {
 
   /** An explosion: plants near enough are uprooted. */
   blast(x, y, radius, power) {
-    if (!this.chance) return;
+    if (!this.plants) return;
     for (const e of [...this.rooted(x - radius - 60, x + radius + 60)]) {
       const q = nearestOnPolygon(e.pts, x, y), d = q.inside ? 0 : q.d;
       if (d >= radius) continue;
@@ -453,7 +468,7 @@ export class Extras {
 
   /** The rooted plant within r of (x, y): { pen, nx, ny (out of it) }, or null. `rocks`: rocks count too. */
   at(x, y, r, rocks = false) {
-    if (!this.chance) return null;
+    if (!this.on) return null;
     const c = [{ x, y, r }], off = this.offset;
     for (let gx = Math.floor((x - r) / TILE) - 1; gx <= Math.floor((x + r) / TILE) + 1; gx++) {
       const e = this.spots.get(gx + off), o = e && (rocks || e.kind !== 'rock') ? deepest(e.pts, c) : null;

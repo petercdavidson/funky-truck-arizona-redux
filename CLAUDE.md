@@ -56,7 +56,7 @@ npm dependencies. Keep it that way unless there's a strong reason to change.
   every mode but 2006 Mode, with the moon, in its real phase: `moonPhase`, `moonShadow`). The same `game.height` (metres above the start) drives
   the plane steering (`HOLD_HEADING`, `Truck.holdTurn`) and the engine's fade (`engineVolume`). Sandbox's own records (`sb*` in stats.js) go
   straight into the saved stats (`Game.sandboxStats`), shown on the Sandbox menu's Stats screen (`sandboxStats`).
-- `src/extras.js` (no DOM): Sandbox's Terrain Extras (`game.extras`, off by default): rocks, cactuses and
+- `src/extras.js` (no DOM): Sandbox's terrain extras (`game.extras`, off by default; two settings, Rocks and Plants, `Extras.set(rocks, plants)`): rocks, cactuses and
   bushes. Placed by a hash of the track's columns (no random numbers, so the same every time; the same in
   every repeat of a looping track, which relies on it). Rocks are outlines in the collision worlds
   (`CollisionWorld`'s `lines`, `Game.remakeWorlds` when they change); no other mode has any. Plants

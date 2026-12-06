@@ -13,7 +13,7 @@ import { Wreck } from './wreck.js';
 import { TRIAL_ALL, TRIAL_TRACKS, TRIAL_STUNTS, GHOST_EVERY, validBests, validStuntBests, loadGhost, saveGhost, ghostPose } from './trial.js';
 import { validStats, emptyStats, countTrick, countChain, SANDBOX_KEYS } from './stats.js';
 import { Battle } from './battle.js';
-import { validSandbox, applySandbox, stepTraffic, SANDBOX_ROW, updateAutopilot, autopilotKeys } from './sandbox.js';
+import { validSandbox, applySandbox, stepTraffic, SANDBOX_ROW, updateAutopilot, autopilotKeys, autopilotOn } from './sandbox.js';
 import { validStage, validStages, addStage } from './stages.js';
 import { formTable } from './tile-forms.js';
 
@@ -1864,6 +1864,7 @@ export class Game {
    * The keys the truck sees. With one-button controls there's one button (Space, the up arrow, or
    * holding the touch screen): it drives on the ground and tilts back in the air. Nothing else
    * drives or tilts. With both wheels down, tipped past BALANCE_ANGLE, it also tilts back towards level.
+   * With Sandbox's Autopilot on (it levels the truck in the air), the button only ever drives.
    */
   driveKeys() {
     const k = this.oneButtonKeys();
@@ -1876,7 +1877,7 @@ export class Game {
     if (!this.oneButtonActive) return k;
     const one = k.one || k.up;
     const air = this.airSteps >= ONE_BUTTON_AIR;
-    if (air) return { ...k, up: false, down: false, left: one, right: false };
+    if (air) return autopilotOn(this) ? { ...k, up: one, down: false, left: false, right: false } : { ...k, up: false, down: false, left: one, right: false };
     // On the ground, the balance assist (BALANCE_ANGLE) leans the truck back towards level.
     const t = this.truck, tilt = Math.atan2(t.T[5] - t.T[3], t.T[4] - t.T[2]) * 180 / PI; // clockwise
     const both = one && t.rearContact && t.frontContact;
