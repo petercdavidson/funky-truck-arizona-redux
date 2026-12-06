@@ -82,15 +82,16 @@ function marksFor(map, seed) {
     const [x, y, nx, ny] = pick(map.edge);
     return { kind: 'scrape', x: x - nx * 2, y: y - ny * 2, a: Math.atan2(nx, -ny), len: (big ? 8 : 5) + rnd() * 6, wid: 1.6 + rnd() * 1.6, seed: rnd() };
   };
-  // a dent: a big shallow hollow
+  // a dent: a shallow, lumpy hollow, mostly near an edge (where things hit a tumbling truck)
   const dent = () => {
-    const [x, y] = pick(map.solid);
-    return { kind: 'dent', x, y, r: 11 + rnd() * 7, squash: 0.5 + rnd() * 0.3, a: (rnd() - 0.5) * 0.7, depth: 1 };
+    const near = map.solid.filter(([x, y]) => map.edge.some(([ex, ey]) => Math.abs(ex - x) + Math.abs(ey - y) < 9));
+    const [x, y] = pick(near.length ? near : map.solid);
+    return { kind: 'dent', x, y, r: 6 + rnd() * 4, squash: 0.45 + rnd() * 0.3, a: (rnd() - 0.5) * 1.2, depth: 1, seed: rnd() };
   };
   // a crumple: a corner pushed in, the panel folded in a few soft creases
   const crumple = () => {
     const [x, y, nx, ny] = pick(map.corner);
-    return { kind: 'crumple', x: x - nx * 5, y: y - ny * 5, nx, ny, r: 10 + rnd() * 5, folds: 2 + Math.floor(rnd() * 2), seed: rnd() };
+    return { kind: 'crumple', x: x - nx * 5, y: y - ny * 5, nx, ny, r: 9 + rnd() * 4, folds: 2 + Math.floor(rnd() * 2), seed: rnd() };
   };
   // dust from the desert, mostly low down
   const dust = (r) => {
@@ -119,16 +120,30 @@ function blob(g, x, y, r, rgb, a) {
 }
 
 /**
- * A dent: an oval hollow (radius r, squashed to `squash` of that up and down, turned `a`) lit from
- * above: the top inside wall faces down into shade, the bottom one faces up into the light, and
- * the rim is soft (drawn in a few shrinking passes).
+ * A dent: a lumpy hollow (about radius r, its outline wobbling by `seed`, squashed to `squash` of
+ * that up and down, turned `a`) lit from above: the top inside wall faces down into shade, the
+ * bottom one faces up into the light, and the rim is soft (drawn in a few shrinking passes).
  */
-function dent(g, x, y, r, squash, a, depth = 1) {
+function dent(g, x, y, r, squash, a, depth = 1, seed = 0.5) {
+  const N = 11, rim = [];
+  for (let i = 0; i < N; i++) {
+    const n1 = (seed * 7919 * (i + 1)) % 1, n2 = (seed * 104729 * (i + 3)) % 1;
+    // (a few deep notches and bulges, so it's no circle)
+    rim.push(0.55 + 0.45 * n1 + (n2 > 0.75 ? 0.25 : 0));
+  }
   g.save();
   g.translate(x, y); g.rotate(a); g.scale(1, squash);
-  for (const k of [1, 0.88, 0.76]) {
+  for (const k of [1, 0.86, 0.72]) {
     g.save();
-    g.beginPath(); g.ellipse(0, 0, r * k, r * k, 0, 0, Math.PI * 2); g.clip();
+    g.beginPath();
+    for (let i = 0; i <= N; i++) {
+      const t = (i % N) / N * Math.PI * 2, rr = r * k * rim[i % N];
+      const tm = (i - 0.5) / N * Math.PI * 2, rp = r * k * (rim[i % N] + rim[(i + N - 1) % N]) / 2;
+      // (corners between straight-ish runs, as crumpled sheet metal is)
+      if (i === 0) g.moveTo(Math.cos(t) * rr, Math.sin(t) * rr);
+      else g.quadraticCurveTo(Math.cos(tm) * rp, Math.sin(tm) * rp, Math.cos(t) * rr, Math.sin(t) * rr);
+    }
+    g.closePath(); g.clip();
     // (the light's from above whichever way the dent's turned)
     g.rotate(-a);
     const gr = g.createLinearGradient(0, -r, 0, r);
@@ -174,12 +189,12 @@ function paint(g, m, w, h) {
       break;
     }
     case 'dent':
-      dent(g, m.x, m.y, m.r, m.squash, m.a, m.depth);
+      dent(g, m.x, m.y, m.r, m.squash, m.a, m.depth, m.seed);
       break;
     case 'crumple': {
       // pushed in from the corner: a deep dent half off the body, with soft folds across it
       const out = Math.atan2(m.ny, m.nx);
-      dent(g, m.x + m.nx * m.r * 0.4, m.y + m.ny * m.r * 0.4, m.r * 1.1, 0.75, out + Math.PI / 2, 1.3);
+      dent(g, m.x + m.nx * m.r * 0.4, m.y + m.ny * m.r * 0.4, m.r * 1.1, 0.75, out + Math.PI / 2, 1.3, m.seed);
       g.translate(m.x, m.y); g.rotate(out);
       for (let k = 0; k < m.folds; k++) {
         // a fold: a light ridge with its shadow beside it, running in from the outline
