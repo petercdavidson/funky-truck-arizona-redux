@@ -8,6 +8,7 @@ import { HUD_FONT, TITLE_FONT, BODY_PAINTS, tileImage } from './assets.js';
 import { TRICK } from './tricks.js';
 import { VERSION, BUILD } from './version.js';
 import { Wreck } from './wreck.js';
+import { damagedFrame, damageStage, Smoke, enginePoint } from './render-damage.js';
 import { EXTRA_SHAPES } from './extra-shapes.js';
 import { TRIAL_ALL, TRIAL_STUNTS, formatTime, formatGap } from './trial.js';
 import { battleBack, battleFront, battleHud } from './render-battle.js';
@@ -854,7 +855,7 @@ export class Renderer {
 
   // ---- truck (s46B2 / V5195)
 
-  truck(T, rearRot, frontRot, look) {
+  truck(T, rearRot, frontRot, look, stage = 0) {
     const ctx = this.ctx;
     // J5735, k6835 (darker frame), then H3535, i4635: bars from the centre to each point.
     const bars = [[6, 1], [8, 1], [2, 0], [4, 0]];
@@ -875,7 +876,7 @@ export class Renderer {
     ctx.translate(T[6], T[7]);
     ctx.rotate(Math.atan2(T[9] - T[7], T[8] - T[6]));
     ctx.scale(0.7, 0.7);
-    this.body(look);
+    this.body(look, stage);
     ctx.restore();
     for (const [p, rot] of [[2, rearRot], [4, frontRot]]) {
       ctx.save();
@@ -888,9 +889,9 @@ export class Renderer {
     }
   }
 
-  /** The truck's body in its paint. */
-  body(look) {
-    this.frame('body', look.body, this.a.paints[look.body][look.paint]);
+  /** The truck's body in its paint, with the marks of damage `stage` (render-damage.js). */
+  body(look, stage = 0) {
+    this.frame('body', look.body, damagedFrame(this.a.paints[look.body][look.paint], look.body, stage, this.a.paints[look.body][0]));
   }
 
   /** A suspension bar from point (ax, ay) to (bx, by), drawn as in truck(). */
@@ -909,7 +910,7 @@ export class Renderer {
   }
 
   /** A wrecked truck's loose pieces. W holds the (interpolated) points of game.wreck. */
-  wreck(wreck, W, look) {
+  wreck(wreck, W, look, stage = 0) {
     const ctx = this.ctx;
     for (const b of wreck.bars) this.bar(W[b.a * 2], W[b.a * 2 + 1], W[b.b * 2], W[b.b * 2 + 1], b.frame);
     const pose = Wreck.bodyPose(W, wreck.body, wreck.shape);
@@ -917,8 +918,9 @@ export class Renderer {
     ctx.translate(pose.x, pose.y);
     ctx.rotate(pose.ang);
     ctx.scale(0.7, 0.7);
-    this.body(look);
+    this.body(look, stage);
     ctx.restore();
+    this.engineAt = enginePoint(this.a.paints[look.body][look.paint], pose.x, pose.y, pose.ang, 0.7);
     for (const w of wreck.wheels) {
       ctx.save();
       ctx.translate(W[w.p * 2], W[w.p * 2 + 1]);
@@ -1086,13 +1088,33 @@ export class Renderer {
     }
     if (game.critters) this.critters(game.critters, v.t ?? 1);
     if (game.battle) battleBack(this, game, v);
-    if (game.wreck && v.W) this.shaded(shade, () => this.wreck(game.wreck, v.W, game.look));
-    else this.shaded(shade, () => this.truck(v.T, v.rr, v.fr, game.look));
+    // (damage shows on the body, and a wreck smokes; not in 2006 Mode)
+    const marks = !game.rules.retro;
+    this.engineAt = null;
+    if (game.wreck && v.W) this.shaded(shade, () => this.wreck(game.wreck, v.W, game.look, marks ? damageStage(game.damage, true) : 0));
+    else this.shaded(shade, () => this.truck(v.T, v.rr, v.fr, game.look, marks ? damageStage(game.damage) : 0));
+    if (marks) this.smoke(game);
     if (game.battle) battleFront(this, game, v);
     if (game.mode === 'sandbox' && sandboxValue(game.sandbox, 'hitboxes')) this.hitboxes(game, v);
     ctx.restore();
     if (!game.rules.flipBonus && !game.wreck) this.flipCount(game, v, zoom);
     this.hud(game);
+  }
+
+  /**
+   * A wreck's smoke (render-damage.js), from its engine (`engineAt`, set by wreck()). Timed by the
+   * clock while the run is going (not while paused); cleared when the truck isn't wrecked.
+   */
+  smoke(game) {
+    const sm = (this.smokeFx ||= new Smoke());
+    const now = performance.now() / 1000, dt = Math.min(0.1, now - (this.smokeT ?? now));
+    this.smokeT = now;
+    const shift = game.shiftTotal || [0, 0];
+    if (!game.wreck) { sm.clear(); return; }
+    if (game.screen === 'playing' || game.screen === 'gameOver') {
+      sm.step(dt, this.engineAt && [this.engineAt[0] + shift[0], this.engineAt[1] + shift[1]]);
+    }
+    sm.draw(this.ctx, shift);
   }
 
   /**
