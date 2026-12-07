@@ -8,7 +8,7 @@ import { HUD_FONT, TITLE_FONT, BODY_PAINTS, tileImage } from './assets.js';
 import { TRICK } from './tricks.js';
 import { VERSION, BUILD } from './version.js';
 import { Wreck } from './wreck.js';
-import { damagedFrame, damageStage, Smoke, enginePoint, wispShare, strutBend, rattle, hubKnock, damagedTyre } from './render-damage.js';
+import { damagedFrame, damageStage, Smoke, enginePoint, wispShare, strutBend, rattle, damagedTyre, damagedHub, damagedBar } from './render-damage.js';
 import { EXTRA_SHAPES } from './extra-shapes.js';
 import { TRIAL_ALL, TRIAL_STUNTS, formatTime, formatGap } from './trial.js';
 import { battleBack, battleFront, battleHud } from './render-battle.js';
@@ -894,7 +894,7 @@ export class Renderer {
 
   /**
    * The truck. With damage (`stage` of marks, render-damage.js) its body is marked, its struts
-   * bent and its tyres worn; `shake` (degrees) rattles the struts.
+   * bent and marked, its tyres and hubs scuffed; `shake` (degrees) rattles the struts.
    */
   truck(T, rearRot, frontRot, look, stage = 0, shake = 0) {
     const ctx = this.ctx;
@@ -904,7 +904,7 @@ export class Renderer {
     bars.forEach(([p, fr], i) => {
       // (a rattle: two quick wobbles of the strut's kink, each strut out of step with the others)
       const wobble = shake ? shake * (0.6 * Math.sin(t * 57 + i * 1.9) + 0.4 * Math.sin(t * 91 + i * 4.3)) : 0;
-      this.bar(T[0], T[1], T[p], T[p + 1], fr, strutBend(i, stage) + wobble);
+      this.bar(T[0], T[1], T[p], T[p + 1], fr, strutBend(i, stage) + wobble, damagedBar(this.a.sprites.bar[fr], i, stage));
     });
     ctx.save();
     ctx.translate(T[6], T[7]);
@@ -926,10 +926,7 @@ export class Renderer {
     ctx.rotate(rot * DEG);
     ctx.scale(45 / 72, 45 / 72);
     this.frame('tyre', look.tyre, damagedTyre(this.a.sprites.tyre[look.tyre], which, stage));
-    // (a knocked hub sits a little off the middle, so the wheel wobbles as it turns)
-    const k = hubKnock(stage);
-    if (k) ctx.translate(k * (which ? -0.6 : 0.8), k * (which ? 0.8 : 0.6));
-    this.frame('hub', look.hub);
+    this.frame('hub', look.hub, damagedHub(this.a.sprites.hub[look.hub], which, stage));
     ctx.restore();
   }
 
@@ -942,7 +939,7 @@ export class Renderer {
    * A suspension bar from point (ax, ay) to (bx, by). Bent `bend` degrees: kinked in the middle,
    * each half turned by half of it about its own end, so both ends stay where they were.
    */
-  bar(ax, ay, bx, by, fr, bend = 0) {
+  bar(ax, ay, bx, by, fr, bend = 0, f = this.a.sprites.bar[fr]) {
     const ctx = this.ctx;
     const dx = bx - ax, dy = by - ay;
     ctx.save();
@@ -953,12 +950,12 @@ export class Renderer {
     // (the bar runs from 0 to 64 along x here; _inner is placed with a = -1 at (68, -8))
     ctx.translate(68, -8);
     ctx.scale(-1, 1);
-    if (Math.abs(bend) < 0.05) this.frame('bar', fr);
+    if (Math.abs(bend) < 0.05) this.frame('bar', fr, f);
     else {
       // Each half drawn from its own part of the art (the middle, x 32 along the bar, is the art's
       // x 36), overlapping a little so there's no seam. (Not with a clip: clipping each strut cost
       // a lot more.)
-      const f = this.a.sprites.bar[fr], img = f.img, h = bend * DEG / 2, mid = 36 - f.tx;
+      const img = f.img, h = bend * DEG / 2, mid = 36 - f.tx;
       const half = (from, to) => ctx.drawImage(img, from, 0, to - from, img.height, f.tx + from, f.ty, to - from, img.height);
       ctx.save(); ctx.translate(68, 8); ctx.rotate(h); ctx.translate(-68, -8); half(mid - 0.5, img.width); ctx.restore();
       ctx.save(); ctx.translate(4, 8); ctx.rotate(-h); ctx.translate(-4, -8); half(0, mid + 0.5); ctx.restore();
@@ -969,7 +966,7 @@ export class Renderer {
   /** A wrecked truck's loose pieces. W holds the (interpolated) points of game.wreck. */
   wreck(wreck, W, look, stage = 0) {
     const ctx = this.ctx;
-    wreck.bars.forEach((b, i) => this.bar(W[b.a * 2], W[b.a * 2 + 1], W[b.b * 2], W[b.b * 2 + 1], b.frame, strutBend(i, stage)));
+    wreck.bars.forEach((b, i) => this.bar(W[b.a * 2], W[b.a * 2 + 1], W[b.b * 2], W[b.b * 2 + 1], b.frame, strutBend(i, stage), damagedBar(this.a.sprites.bar[b.frame], i, stage)));
     const pose = Wreck.bodyPose(W, wreck.body, wreck.shape);
     ctx.save();
     ctx.translate(pose.x, pose.y);

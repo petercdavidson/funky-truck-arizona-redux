@@ -30,7 +30,8 @@ npm dependencies. Keep it that way unless there's a strong reason to change.
 - `index.html` / `style.css`: page shell, loading screen, touch controls.
 - `src/render-damage.js`: the truck's damage marks (scratches, chips, dents, cracks, soot: more at
   each of `DAMAGE_STAGES`, painted over the body's art and kept), bent struts (`strutBend`, with a
-  `rattle` while driving), worn tyres (`damagedTyre`) and knocked hubs, and the smoke (`Smoke`: wisps
+  `rattle` while driving), the struts', tyres' and hubs' marks (`damagedBar`, `damagedTyre`, `damagedHub`:
+  scuffs in the dirt's colour, `DUST`, and scratches; the shapes are kept), and the smoke (`Smoke`: wisps
   from a badly damaged truck's engine, `wispShare`, and a wreck's thick smoke; `Renderer.smoke` draws
   it at low resolution, only the patch it covers: full-size it slowed the game-over box down). The red
   flash on taking damage is `Renderer.hitFlash` (render.js). Drawing only; not in 2006 Mode.

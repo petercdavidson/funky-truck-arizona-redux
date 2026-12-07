@@ -78,7 +78,7 @@ function marksFor(map, seed) {
   const pick = (list) => list[Math.floor(rnd() * list.length)];
   const stages = Array.from({ length: WRECKED_STAGE }, () => []);
   if (!map.solid.length || !map.edge.length) return stages;
-  // a scuff: paint rubbed dull along an edge, with fine streaks running along it
+  // a scuff: dirt rubbed into the paint along an edge, in fine streaks running along it
   const scuff = () => {
     const [x, y, nx, ny] = pick(map.edge);
     return { kind: 'scuff', x: x - nx * 3, y: y - ny * 3, a: Math.atan2(nx, -ny) + (rnd() - 0.5) * 0.4, len: 10 + rnd() * 12, seed: rnd() };
@@ -115,7 +115,9 @@ function marksFor(map, seed) {
   return stages;
 }
 
-const DUST = '150,122,88';
+// the desert's dirt, as the dirt the wheels throw up (assets/dirt_*.png), and its lighter grains
+const DUST = '143,117,92';
+const DUST_LIGHT = '170,133,96';
 
 /** A soft round blob of `rgb` at (x, y), radius r, as strong as `a` in the middle. */
 function blob(g, x, y, r, rgb, a) {
@@ -177,11 +179,12 @@ function paint(g, m, w, h, map) {
   switch (m.kind) {
     case 'scuff': {
       g.translate(m.x, m.y); g.rotate(m.a);
-      g.save(); g.scale(1, 0.3); blob(g, 0, 0, m.len * 0.7, '255,255,255', 0.14); g.restore();
-      g.lineWidth = 0.5;
+      // (dirt rubbed into it, as the dirt the wheels throw up, in streaks along the scuff)
+      g.save(); g.scale(1, 0.3); blob(g, 0, 0, m.len * 0.7, DUST, 0.3 + 0.1 * light); g.restore();
+      g.lineWidth = 0.6;
       for (let k = 0; k < 6; k++) {
         const y = (n(k) - 0.5) * 4, x0 = (n(k + 7) - 0.5) * m.len, l = 3 + n(k + 3) * m.len * 0.5;
-        g.strokeStyle = `rgba(255,255,255,${0.12 + n(k + 11) * 0.15})`;
+        g.strokeStyle = k % 2 ? `rgba(${DUST_LIGHT},${0.3 + n(k + 11) * 0.25})` : `rgba(${DUST},${0.3 + n(k + 11) * 0.25})`;
         g.beginPath(); g.moveTo(x0, y); g.lineTo(x0 + l, y + (n(k + 5) - 0.5)); g.stroke();
       }
       break;
@@ -422,10 +425,10 @@ export function enginePoint(f, x, y, ang, scale) {
   return [x + lx * c - ly * s, y + lx * s + ly * c];
 }
 
-// ---- struts and tyres
+// ---- struts, tyres and hubs
 
 /** Each strut's bend (degrees) when wrecked, and the stage of marks it starts bending after. */
-const STRUTS = [[16, 2], [-12, 3], [20, 1], [-14, 2]];
+const STRUTS = [[28, 1], [-22, 2], [32, 0], [-24, 1]];
 
 /**
  * How far strut `i` (truck()'s order: the body's two, then the rear and front wheels') is bent at
@@ -437,55 +440,106 @@ export function strutBend(i, stage) {
 }
 
 /** How hard the struts rattle (degrees, up and down) at damage `stage`, at full speed. */
-export const rattle = (stage) => [0, 0, 0, 0.7, 1.3, 2, 2][stage] || 0;
+export const rattle = (stage) => [0, 0, 0, 0.9, 1.6, 2.4, 2.4][stage] || 0;
 
-/** How far the hub is knocked off the tyre's centre (the tyre art's px), at damage `stage`. */
-export const hubKnock = (stage) => [0, 0, 0, 0, 1.2, 2, 2.6][stage] || 0;
-
-const tyres = new Map(); // tyre art -> [which][stage] -> frame
-
-/**
- * The tyre frame `f` worn by damage `stage`: chunks out of the tread and scuffs on the side, in
- * their own places on each wheel (`which`: 0 rear, 1 front). Drawn once and kept.
- */
-export function damagedTyre(f, which, stage) {
-  if (!stage || typeof document === 'undefined') return f;
-  let all = tyres.get(f.img);
-  if (!all) tyres.set(f.img, (all = [[], []]));
-  if (all[which][stage]) return all[which][stage];
-  const w = f.img.width, h = f.img.height, cx = -f.tx, cy = -f.ty;
+/** A part's art, copied, with `marks(g, w, h, cx, cy)` painted over it where it's solid. */
+function marked(f, marks) {
+  const w = f.img.width, h = f.img.height;
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
   const g = c.getContext('2d', { willReadFrequently: true });
   g.drawImage(f.img, 0, 0);
-  // the tyre's outer radius: its furthest solid pixel from the middle
-  const d = g.getImageData(0, 0, w, h).data;
-  let R = 0;
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (d[(y * w + x) * 4 + 3] > 128) R = Math.max(R, Math.hypot(x + 0.5 - cx, y + 0.5 - cy));
-  const rnd = seeded(4241 + which * 977);
-  const chunks = [], scuffs = [];
-  for (let k = 0; k < 6; k++) chunks.push({ a: (k + rnd() * 0.6) / 6 * Math.PI * 2, size: 4 + rnd() * 3 });
-  for (let k = 0; k < 6; k++) scuffs.push({ a: rnd() * Math.PI * 2, len: 0.3 + rnd() * 0.4, r: 0.68 + rnd() * 0.15 });
-  const nChunks = [0, 0, 1, 2, 3, 4, 6][stage], nScuffs = [0, 1, 2, 3, 4, 5, 6][stage];
-  // scuffs: rubbed lighter, in arcs round the sidewall
   g.globalCompositeOperation = 'source-atop';
   g.lineCap = 'round';
-  for (const s of scuffs.slice(0, nScuffs)) {
-    g.strokeStyle = 'rgba(205,195,180,0.4)';
-    g.lineWidth = 2;
-    g.beginPath(); g.arc(cx, cy, R * s.r, s.a, s.a + s.len); g.stroke();
-    g.strokeStyle = 'rgba(150,122,88,0.35)';
-    g.lineWidth = 3.5;
-    g.beginPath(); g.arc(cx, cy, R * (s.r + 0.1), s.a + 0.2, s.a + 0.2 + s.len * 0.7); g.stroke();
-  }
-  // chunks: bitten out of the tread
-  g.globalCompositeOperation = 'destination-out';
-  g.fillStyle = '#000';
-  for (const k of chunks.slice(0, nChunks)) {
-    const x = cx + Math.cos(k.a) * R, y = cy + Math.sin(k.a) * R;
-    g.save(); g.translate(x, y); g.rotate(k.a);
-    g.beginPath(); g.ellipse(0, 0, k.size, k.size * 0.7, 0, 0, Math.PI * 2); g.fill();
-    g.restore();
-  }
-  return (all[which][stage] = { ...f, img: c });
+  marks(g, w, h, -f.tx, -f.ty);
+  return { ...f, img: c };
+}
+
+/** A smear of the desert's dirt along a short arc or line (drawn by `path`), soft-edged. */
+function smear(g, path, width, a) {
+  g.strokeStyle = `rgba(${DUST},${a * 0.5})`; g.lineWidth = width * 1.8; path(); g.stroke();
+  g.strokeStyle = `rgba(${DUST},${a})`; g.lineWidth = width; path(); g.stroke();
+  g.strokeStyle = `rgba(${DUST_LIGHT},${a * 0.8})`; g.lineWidth = width * 0.35; path(); g.stroke();
+}
+
+/** Fine scratches: a dark groove with a bright edge, along `path`. */
+function scratch(g, path, a) {
+  g.strokeStyle = `rgba(40,36,30,${a})`; g.lineWidth = 0.7; path(); g.stroke();
+  g.save(); g.translate(0.5, 0.5);
+  g.strokeStyle = `rgba(235,232,222,${a * 0.8})`; g.lineWidth = 0.4; path(); g.stroke();
+  g.restore();
+}
+
+const parts = new Map(); // part art -> [which][stage] -> frame
+
+function cached(f, which, stage, make) {
+  if (!stage || typeof document === 'undefined') return f;
+  let all = parts.get(f.img);
+  if (!all) parts.set(f.img, (all = []));
+  all[which] ??= [];
+  return (all[which][stage] ??= make());
+}
+
+/**
+ * The tyre frame `f` worn by damage `stage`: its shape kept, dirt rubbed into the sidewall in
+ * arcs, more of it at each stage, in their own places on each wheel (`which`: 0 rear, 1 front).
+ * Drawn once and kept.
+ */
+export function damagedTyre(f, which, stage) {
+  return cached(f, which, stage, () => marked(f, (g, w, h, cx, cy) => {
+    const R = Math.min(w, h) / 2;
+    const rnd = seeded(4241 + which * 977);
+    const n = [0, 2, 3, 5, 6, 8, 10][stage];
+    for (let k = 0; k < 10; k++) {
+      const a = rnd() * Math.PI * 2, len = 0.35 + rnd() * 0.5, r = R * (0.6 + rnd() * 0.32), wid = 2 + rnd() * 3, al = 0.35 + rnd() * 0.25;
+      if (k < n) smear(g, () => { g.beginPath(); g.arc(cx, cy, r, a, a + len); }, wid, al);
+    }
+  }));
+}
+
+/** The hub frame `f` at damage `stage`: scratched and scuffed with dirt (shape and place kept). */
+export function damagedHub(f, which, stage) {
+  return cached(f, which, stage, () => marked(f, (g, w, h, cx, cy) => {
+    const R = Math.min(w, h) / 2;
+    const rnd = seeded(7717 + which * 389);
+    const nSmear = [0, 1, 2, 3, 4, 5, 6][stage], nScratch = [0, 1, 2, 4, 5, 7, 9][stage];
+    for (let k = 0; k < 6; k++) {
+      const a = rnd() * Math.PI * 2, len = 0.4 + rnd() * 0.7, r = R * (0.45 + rnd() * 0.4), wid = 1.5 + rnd() * 2;
+      if (k < nSmear) smear(g, () => { g.beginPath(); g.arc(cx, cy, r, a, a + len); }, wid, 0.45);
+    }
+    for (let k = 0; k < 9; k++) {
+      // (short straight scratches across the face, as from stones)
+      const a = rnd() * Math.PI * 2, r = R * rnd() * 0.7, d = rnd() * Math.PI, l = 4 + rnd() * 7;
+      const x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r, dx = Math.cos(d) * l / 2, dy = Math.sin(d) * l / 2;
+      if (k < nScratch) scratch(g, () => { g.beginPath(); g.moveTo(x - dx, y - dy); g.lineTo(x + dx, y + dy); }, 0.55);
+    }
+  }));
+}
+
+/**
+ * The strut frame `f` (strut `i`, truck()'s order) at damage `stage`: dirt smeared along it,
+ * scratches, and later chips of bare metal and a dark crease at the kink.
+ */
+export function damagedBar(f, i, stage) {
+  return cached(f, i, stage, () => marked(f, (g, w, h) => {
+    const rnd = seeded(5153 + i * 613), mid = h / 2;
+    const nSmear = [0, 2, 3, 4, 5, 6, 7][stage], nScratch = [0, 1, 3, 4, 6, 7, 9][stage], nChip = [0, 0, 1, 2, 3, 4, 5][stage];
+    for (let k = 0; k < 7; k++) {
+      const x = 6 + rnd() * (w - 20), l = 8 + rnd() * 16, y = mid + (rnd() - 0.5) * 6, wid = 2 + rnd() * 2.5;
+      if (k < nSmear) smear(g, () => { g.beginPath(); g.moveTo(x, y); g.lineTo(x + l, y + (rnd() - 0.5) * 2); }, wid, 0.5);
+    }
+    for (let k = 0; k < 9; k++) {
+      const x = 6 + rnd() * (w - 16), l = 4 + rnd() * 10, y = mid + (rnd() - 0.5) * 7, t = (rnd() - 0.5) * 3;
+      if (k < nScratch) scratch(g, () => { g.beginPath(); g.moveTo(x, y); g.lineTo(x + l, y + t); }, 0.6);
+    }
+    for (let k = 0; k < 5; k++) {
+      const x = 6 + rnd() * (w - 16), y = mid + (rnd() - 0.5) * 6, r = 1.2 + rnd() * 1.4;
+      if (k < nChip) { g.fillStyle = 'rgba(215,212,204,0.8)'; g.beginPath(); g.ellipse(x, y, r * 1.6, r, 0, 0, Math.PI * 2); g.fill(); }
+    }
+    if (strutBend(i, stage)) {
+      // (the kink, at the bar's middle: x 36 in the art, a dark crease and a bright edge)
+      const x = 36 - f.tx;
+      scratch(g, () => { g.beginPath(); g.moveTo(x, 0); g.lineTo(x + 1, h); }, 0.7);
+    }
+  }));
 }
