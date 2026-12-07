@@ -24,11 +24,21 @@
     <label>Paint <select id="paint"></select></label>
     <label>Size <select id="zoom"><option value="2">2x</option><option value="3" selected>3x</option><option value="4">4x</option></select></label>
   </div>
+  <h2 style="font-size:15px;margin:8px 0 4px">The whole truck: bent struts, worn tyres, knocked hubs</h2>
+  <table id="whole"></table>
+  <h2 style="font-size:15px;margin:12px 0 4px">The bodies</h2>
   <table id="grid"></table>
   <script type="module">
     import { loadAssets } from '../src/assets.js';
     import { damagedFrame, DAMAGE_STAGES, WRECKED_STAGE } from '../src/render-damage.js';
+    import { Renderer } from '../src/render.js';
+    import { Game } from '../src/game.js';
     const a = await loadAssets('../assets/');
+    // the truck at rest on the first stage, for its points
+    const game = new Game(a.levels, { store: { get: () => null, set: () => {} } });
+    game.startPractice(0);
+    for (let i = 0; i < 150; i++) game.step();
+    const T = game.truck.T.slice();
     const paintSel = document.getElementById('paint'), zoomSel = document.getElementById('zoom');
     const nPaints = a.paints[0].length;
     paintSel.innerHTML = '<option value="-1">each body\'s own</option>' + Array.from({ length: nPaints }, (_, k) => `<option value="${k}">${k}</option>`).join('');
@@ -59,7 +69,33 @@
         grid.appendChild(tr);
       }
     }
-    paintSel.onchange = zoomSel.onchange = draw;
+    function whole() {
+      const zoom = +zoomSel.value, z = zoom * devicePixelRatio / 1.5;
+      const tbl = document.getElementById('whole');
+      tbl.innerHTML = `<tr><th></th>${heads.map((h) => `<th>${h}</th>`).join('')}</tr>`;
+      const xs = T.filter((_, i) => i % 2 === 0), ys = T.filter((_, i) => i % 2);
+      const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+      for (const tyre of [0, 2]) {
+        const tr = document.createElement('tr');
+        tr.className = 'sky';
+        tr.innerHTML = `<th>tyre ${tyre}</th>`;
+        for (let s = 0; s <= WRECKED_STAGE; s++) {
+          const c = document.createElement('canvas');
+          c.width = Math.ceil(130 * z); c.height = Math.ceil(90 * z);
+          c.style.width = `${c.width / devicePixelRatio}px`;
+          const r = new Renderer(c, a);
+          const g = r.ctx;
+          g.setTransform(z, 0, 0, z, c.width / 2 - cx * z, c.height / 2 - cy * z);
+          r.truck(T, 30 * s, 75 * s, { body: 1, paint: 1, tyre, hub: tyre }, s);
+          const td = document.createElement('td');
+          td.appendChild(c);
+          tr.appendChild(td);
+        }
+        tbl.appendChild(tr);
+      }
+    }
+    paintSel.onchange = zoomSel.onchange = () => { draw(); whole(); };
+    whole();
     draw();
   </script>
 </body>

@@ -74,6 +74,12 @@ a little too: sideways as you travel, and down as you climb, so the mountains si
 truck flying high. Dirt flies from a cab scraping along the ground, and from a wrecked truck's
 loose wheels and body.
 
+With damage on, outside 2006 Mode, the truck shows its damage as it builds up: scuffs, scrapes,
+dents and crumpled corners on the body, struts that bend and, near a wreck, rattle as it goes
+along, tyres with chunks out of the tread and hubs knocked off-centre. Past about half damage the
+engine puts out a wisp of smoke now and then, more often nearer a wreck, and a wreck smokes
+thickly. Each time the truck takes damage it flashes red for a moment, and so does the damage bar.
+
 On a phone held upright the HUD is drawn bigger, and the stage's name, trick names and milestones
 come up lower down, nearer the truck.
 

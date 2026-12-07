@@ -8,7 +8,7 @@ import { HUD_FONT, TITLE_FONT, BODY_PAINTS, tileImage } from './assets.js';
 import { TRICK } from './tricks.js';
 import { VERSION, BUILD } from './version.js';
 import { Wreck } from './wreck.js';
-import { damagedFrame, damageStage, Smoke, enginePoint } from './render-damage.js';
+import { damagedFrame, damageStage, Smoke, enginePoint, wispShare, strutBend, rattle, hubKnock, damagedTyre } from './render-damage.js';
 import { EXTRA_SHAPES } from './extra-shapes.js';
 import { TRIAL_ALL, TRIAL_STUNTS, formatTime, formatGap } from './trial.js';
 import { battleBack, battleFront, battleHud } from './render-battle.js';
@@ -51,6 +51,14 @@ const MILESTONE_GOLD = '#ffe27a';
  */
 const BACKDROP = { y: 0.06, up: 80, down: 420 };
 const TRUCK_SHADE = 0.6;
+/** The red flash as the truck takes damage (Renderer.hitFlash): the least it flashes for any damage, the damage that adds a full flash, how fast it fades (a second), and how red the truck goes. */
+const HIT = { least: 0.55, full: 150, fade: 1.8, tint: 0.28, red: [255, 40, 30] };
+/** The smoke's resolution: device pixels to a world pixel (Renderer.smoke). */
+const SMOKE_RES = 1.25;
+/** How far round the truck (world px) `shaded` works. */
+const SHADE_PAD = 70;
+/** A rounded box bigger than this (device px) is drawn once and copied (Renderer.boxImage). */
+const BIG_BOX = 120000;
 const MOON = { rise: SKY.find(([, , a]) => a >= 1)[0], depth: 1 / 4800, r: 240 };   // the moon (see Renderer.moon)   // how far the truck darkens toward the sky's colour as it goes black (at the sky's darkest)
 /** The HUD in a tall view: how much bigger, how far down from the top (stage units), and where the middle's news goes (a share of the view's height). */
 const HUD_TALL = { k: 1.5, top: 12, middle: 0.2 };
@@ -745,12 +753,41 @@ export class Renderer {
   }
 
   roundRect(x, y, w, h, rad, fill, stroke = null, lineWidth = 2) {
-    const ctx = this.ctx;
+    const ctx = this.ctx, M = ctx.getTransform();
+    // A big box (the game-over box, the menus' panels) is drawn once and copied after: filling a
+    // big rounded shape every frame is slow where the canvas isn't drawn by the graphics card
+    // (a plain copy isn't).
+    if (w * h * M.a * M.d > BIG_BOX && !M.b && !M.c && M.a > 0) { this.boxImage(x, y, w, h, rad, fill, stroke, lineWidth, M); return; }
     ctx.beginPath();
     ctx.roundRect(x, y, w, h, rad);
     ctx.fillStyle = fill;
     ctx.fill();
     if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lineWidth; ctx.stroke(); }
+  }
+
+  /** roundRect() for a big box: drawn on a canvas of its own (kept for its size and colours) and copied in. */
+  boxImage(x, y, w, h, rad, fill, stroke, lineWidth, M) {
+    const W = w * M.a, H = h * M.d, pad = Math.ceil((stroke ? lineWidth * M.a / 2 : 0) + 1);
+    const key = [W, H, rad * M.a, lineWidth * M.a].map((n) => n.toFixed(1)).join() + fill + stroke;
+    const boxes = (this.boxes ||= new Map());
+    let c = boxes.get(key);
+    if (!c) {
+      if (boxes.size > 24) boxes.clear();
+      c = document.createElement('canvas');
+      c.width = Math.ceil(W) + pad * 2; c.height = Math.ceil(H) + pad * 2;
+      const g = c.getContext('2d');
+      g.beginPath();
+      g.roundRect(pad, pad, W, H, rad * M.a);
+      g.fillStyle = fill;
+      g.fill();
+      if (stroke) { g.strokeStyle = stroke; g.lineWidth = lineWidth * M.a; g.stroke(); }
+      boxes.set(key, c);
+    }
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(c, Math.round(M.e + x * M.a) - pad, Math.round(M.f + y * M.d) - pad);
+    ctx.restore();
   }
 
   /** Like text(), but shrinks the font until the line is no wider than maxW. */
@@ -855,38 +892,45 @@ export class Renderer {
 
   // ---- truck (s46B2 / V5195)
 
-  truck(T, rearRot, frontRot, look, stage = 0) {
+  /**
+   * The truck. With damage (`stage` of marks, render-damage.js) its body is marked, its struts
+   * bent and its tyres worn; `shake` (degrees) rattles the struts.
+   */
+  truck(T, rearRot, frontRot, look, stage = 0, shake = 0) {
     const ctx = this.ctx;
     // J5735, k6835 (darker frame), then H3535, i4635: bars from the centre to each point.
     const bars = [[6, 1], [8, 1], [2, 0], [4, 0]];
-    for (const [p, fr] of bars) {
-      const dx = T[p] - T[0], dy = T[p + 1] - T[1];
-      ctx.save();
-      ctx.translate(T[0], T[1]);
-      ctx.rotate(Math.atan2(dy, dx));
-      const s = Math.sqrt(dx * dx + dy * dy) / 64;
-      ctx.scale(s, s);
-      // _inner is placed with a = -1 at (68, -8)
-      ctx.translate(68, -8);
-      ctx.scale(-1, 1);
-      this.frame('bar', fr);
-      ctx.restore();
-    }
+    const t = shake ? performance.now() / 1000 : 0;
+    bars.forEach(([p, fr], i) => {
+      // (a rattle: two quick wobbles of the strut's kink, each strut out of step with the others)
+      const wobble = shake ? shake * (0.6 * Math.sin(t * 57 + i * 1.9) + 0.4 * Math.sin(t * 91 + i * 4.3)) : 0;
+      this.bar(T[0], T[1], T[p], T[p + 1], fr, strutBend(i, stage) + wobble);
+    });
     ctx.save();
     ctx.translate(T[6], T[7]);
-    ctx.rotate(Math.atan2(T[9] - T[7], T[8] - T[6]));
+    const ang = Math.atan2(T[9] - T[7], T[8] - T[6]);
+    ctx.rotate(ang);
     ctx.scale(0.7, 0.7);
     this.body(look, stage);
     ctx.restore();
-    for (const [p, rot] of [[2, rearRot], [4, frontRot]]) {
-      ctx.save();
-      ctx.translate(T[p], T[p + 1]);
-      ctx.rotate(rot * DEG);
-      ctx.scale(45 / 72, 45 / 72);
-      this.frame('tyre', look.tyre);
-      this.frame('hub', look.hub);
-      ctx.restore();
-    }
+    this.engineAt = enginePoint(this.a.paints[look.body][look.paint], T[6], T[7], ang, 0.7);
+    this.wheel(T[2], T[3], rearRot, look, stage, 0);
+    this.wheel(T[4], T[5], frontRot, look, stage, 1);
+  }
+
+  /** A wheel at (x, y), turned `rot` degrees, worn by damage `stage` (`which`: 0 rear, 1 front). */
+  wheel(x, y, rot, look, stage, which) {
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(rot * DEG);
+    ctx.scale(45 / 72, 45 / 72);
+    this.frame('tyre', look.tyre, damagedTyre(this.a.sprites.tyre[look.tyre], which, stage));
+    // (a knocked hub sits a little off the middle, so the wheel wobbles as it turns)
+    const k = hubKnock(stage);
+    if (k) ctx.translate(k * (which ? -0.6 : 0.8), k * (which ? 0.8 : 0.6));
+    this.frame('hub', look.hub);
+    ctx.restore();
   }
 
   /** The truck's body in its paint, with the marks of damage `stage` (render-damage.js). */
@@ -894,8 +938,11 @@ export class Renderer {
     this.frame('body', look.body, damagedFrame(this.a.paints[look.body][look.paint], look.body, stage, this.a.paints[look.body][0]));
   }
 
-  /** A suspension bar from point (ax, ay) to (bx, by), drawn as in truck(). */
-  bar(ax, ay, bx, by, fr) {
+  /**
+   * A suspension bar from point (ax, ay) to (bx, by). Bent `bend` degrees: kinked in the middle,
+   * each half turned by half of it about its own end, so both ends stay where they were.
+   */
+  bar(ax, ay, bx, by, fr, bend = 0) {
     const ctx = this.ctx;
     const dx = bx - ax, dy = by - ay;
     ctx.save();
@@ -903,16 +950,26 @@ export class Renderer {
     ctx.rotate(Math.atan2(dy, dx));
     const s = Math.sqrt(dx * dx + dy * dy) / 64;
     ctx.scale(s, s);
+    // (the bar runs from 0 to 64 along x here; _inner is placed with a = -1 at (68, -8))
     ctx.translate(68, -8);
     ctx.scale(-1, 1);
-    this.frame('bar', fr);
+    if (Math.abs(bend) < 0.05) this.frame('bar', fr);
+    else {
+      // Each half drawn from its own part of the art (the middle, x 32 along the bar, is the art's
+      // x 36), overlapping a little so there's no seam. (Not with a clip: clipping each strut cost
+      // a lot more.)
+      const f = this.a.sprites.bar[fr], img = f.img, h = bend * DEG / 2, mid = 36 - f.tx;
+      const half = (from, to) => ctx.drawImage(img, from, 0, to - from, img.height, f.tx + from, f.ty, to - from, img.height);
+      ctx.save(); ctx.translate(68, 8); ctx.rotate(h); ctx.translate(-68, -8); half(mid - 0.5, img.width); ctx.restore();
+      ctx.save(); ctx.translate(4, 8); ctx.rotate(-h); ctx.translate(-4, -8); half(0, mid + 0.5); ctx.restore();
+    }
     ctx.restore();
   }
 
   /** A wrecked truck's loose pieces. W holds the (interpolated) points of game.wreck. */
   wreck(wreck, W, look, stage = 0) {
     const ctx = this.ctx;
-    for (const b of wreck.bars) this.bar(W[b.a * 2], W[b.a * 2 + 1], W[b.b * 2], W[b.b * 2 + 1], b.frame);
+    wreck.bars.forEach((b, i) => this.bar(W[b.a * 2], W[b.a * 2 + 1], W[b.b * 2], W[b.b * 2 + 1], b.frame, strutBend(i, stage)));
     const pose = Wreck.bodyPose(W, wreck.body, wreck.shape);
     ctx.save();
     ctx.translate(pose.x, pose.y);
@@ -921,15 +978,7 @@ export class Renderer {
     this.body(look, stage);
     ctx.restore();
     this.engineAt = enginePoint(this.a.paints[look.body][look.paint], pose.x, pose.y, pose.ang, 0.7);
-    for (const w of wreck.wheels) {
-      ctx.save();
-      ctx.translate(W[w.p * 2], W[w.p * 2 + 1]);
-      ctx.rotate(w.rot * DEG);
-      ctx.scale(45 / 72, 45 / 72);
-      this.frame('tyre', look.tyre);
-      this.frame('hub', look.hub);
-      ctx.restore();
-    }
+    wreck.wheels.forEach((w, i) => this.wheel(W[w.p * 2], W[w.p * 2 + 1], w.rot, look, stage, i));
   }
 
   // ---- world
@@ -1088,11 +1137,19 @@ export class Renderer {
     }
     if (game.critters) this.critters(game.critters, v.t ?? 1);
     if (game.battle) battleBack(this, game, v);
-    // (damage shows on the body, and a wreck smokes; not in 2006 Mode)
+    // (damage shows on the truck, it smokes near and after a wreck, and it flashes red as it takes
+    // damage; not in 2006 Mode)
     const marks = !game.rules.retro;
+    const flash = this.hitFlash(game, marks);
+    const shades = [shade, flash > 0.01 && { color: HIT.red, alpha: flash * HIT.tint }];
     this.engineAt = null;
-    if (game.wreck && v.W) this.shaded(shade, () => this.wreck(game.wreck, v.W, game.look, marks ? damageStage(game.damage, true) : 0));
-    else this.shaded(shade, () => this.truck(v.T, v.rr, v.fr, game.look, marks ? damageStage(game.damage) : 0));
+    if (game.wreck && v.W) this.shaded(shades, () => this.wreck(game.wreck, v.W, game.look, marks ? damageStage(game.damage, true) : 0), v.W);
+    else {
+      const stage = marks ? damageStage(game.damage) : 0;
+      // (the struts rattle as it goes along, more the faster it goes)
+      const shake = game.screen === 'playing' ? rattle(stage) * Math.min(1, game.speedKmh / 60) : 0;
+      this.shaded(shades, () => this.truck(v.T, v.rr, v.fr, game.look, stage, shake), v.T);
+    }
     if (marks) this.smoke(game);
     if (game.battle) battleFront(this, game, v);
     if (game.mode === 'sandbox' && sandboxValue(game.sandbox, 'hitboxes')) this.hitboxes(game, v);
@@ -1102,19 +1159,73 @@ export class Renderer {
   }
 
   /**
-   * A wreck's smoke (render-damage.js), from its engine (`engineAt`, set by wreck()). Timed by the
-   * clock while the run is going (not while paused); cleared when the truck isn't wrecked.
+   * How strongly the truck flashes red for damage just taken (0..1): straight up when the damage
+   * goes up, more for more, then fading. Real time, held while paused. Nothing with `on` false.
+   */
+  hitFlash(game, on) {
+    const now = performance.now() / 1000, dt = Math.min(0.1, now - (this.hitT ?? now));
+    this.hitT = now;
+    const d = game.damage, before = this.hitDamage ?? d;
+    this.hitDamage = d;
+    if (!on || !game.rules.damage || d < before) return (this.flash = 0);
+    if (game.screen === 'playing' || game.screen === 'gameOver') this.flash = Math.max(0, (this.flash || 0) - dt * HIT.fade);
+    if (d > before) this.flash = Math.min(1, Math.max(this.flash || 0, HIT.least) + (d - before) / HIT.full);
+    return this.flash || 0;
+  }
+
+  /**
+   * The smoke (render-damage.js), from the engine (`engineAt`, set by truck() and wreck()): now and
+   * then a wisp from a badly damaged truck, and a wreck's thick smoke. Timed by the clock while the
+   * run is going (not while paused); cleared for a new run.
+   *
+   * Drawn on a canvas of its own at low resolution (about one pixel to the world's), then scaled
+   * up: soft smoke looks the same, and its big overlapping puffs at full resolution (on a large
+   * screen, millions of pixels a frame) were what slowed the game-over box down.
    */
   smoke(game) {
     const sm = (this.smokeFx ||= new Smoke());
-    const now = performance.now() / 1000, dt = Math.min(0.1, now - (this.smokeT ?? now));
+    const now = performance.now() / 1000, gap = now - (this.smokeT ?? now), dt = Math.min(0.1, gap);
     this.smokeT = now;
     const shift = game.shiftTotal || [0, 0];
-    if (!game.wreck) { sm.clear(); return; }
+    // a new run (the damage went down, the wreck's gone, or the world wasn't drawn for a while)
+    const d = game.damage;
+    if (d < (this.smokeDamage ?? d) || (this.smokeWreck && !game.wreck) || gap > 0.5) sm.clear();
+    this.smokeDamage = d;
+    if (game.wreck && !this.smokeWreck) { sm.time = 0; sm.wait = 0; }
+    this.smokeWreck = !!game.wreck;
     if (game.screen === 'playing' || game.screen === 'gameOver') {
-      sm.step(dt, this.engineAt && [this.engineAt[0] + shift[0], this.engineAt[1] + shift[1]]);
+      const at = this.engineAt && [this.engineAt[0] + shift[0], this.engineAt[1] + shift[1]];
+      if (game.wreck) sm.step(dt, at);
+      else sm.wisp(dt, at, game.rules.damage ? wispShare(d) : 0);
     }
-    sm.draw(this.ctx, shift);
+    if (!sm.puffs.length) return;
+    const ctx = this.ctx, c = this.canvas, M = ctx.getTransform();
+    const r = Math.min(1, SMOKE_RES / Math.hypot(M.a, M.b));
+    const bw = Math.max(1, Math.ceil(c.width * r)), bh = Math.max(1, Math.ceil(c.height * r));
+    const buf = (this.smokeCanvas ||= document.createElement('canvas'));
+    if (buf.width !== bw || buf.height !== bh) { buf.width = bw; buf.height = bh; }
+    // (only the patch the puffs cover is cleared and copied: scaling up the whole canvas every
+    // frame cost as much as the puffs had)
+    let lx = Infinity, ly = Infinity, hx = -Infinity, hy = -Infinity;
+    const k = Math.hypot(M.a, M.b) * r;
+    for (const p of sm.puffs) {
+      const wx = p.x - shift[0], wy = p.y - shift[1];
+      const x = (M.a * wx + M.c * wy + M.e) * r, y = (M.b * wx + M.d * wy + M.f) * r, e = p.r * k + 2;
+      lx = Math.min(lx, x - e); hx = Math.max(hx, x + e); ly = Math.min(ly, y - e); hy = Math.max(hy, y + e);
+    }
+    const x0 = Math.max(0, Math.floor(lx)), y0 = Math.max(0, Math.floor(ly));
+    const x1 = Math.min(bw, Math.ceil(hx)), y1 = Math.min(bh, Math.ceil(hy));
+    if (x1 <= x0 || y1 <= y0) return;
+    const b = buf.getContext('2d');
+    b.setTransform(1, 0, 0, 1, 0, 0);
+    b.clearRect(x0, y0, x1 - x0, y1 - y0);
+    b.setTransform(M.a * r, M.b * r, M.c * r, M.d * r, M.e * r, M.f * r);
+    sm.draw(b, shift);
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0); // (the view's clip stays)
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(buf, x0, y0, x1 - x0, y1 - y0, x0 / r, y0 / r, (x1 - x0) / r, (y1 - y0) / r);
+    ctx.restore();
   }
 
   /**
@@ -1122,29 +1233,50 @@ export class Renderer {
    * colour by its alpha: drawn on a canvas of its own, coloured over where it drew, then copied in.
    * (Not with a canvas filter: Safari's canvas has none.)
    */
-  shaded(shade, draw) {
-    if (!shade || shade.alpha < 0.01) { draw(); return; }
-    const main = this.ctx, c = this.canvas;
+  shaded(shade, draw, pts = null) {
+    const list = [].concat(shade || []).filter((x) => x && x.alpha >= 0.01);
+    if (!list.length) { draw(); return; }
+    const main = this.ctx, c = this.canvas, M = main.getTransform();
     this.shadeCanvas ||= document.createElement('canvas');
     const o = this.shadeCanvas;
     if (o.width !== c.width || o.height !== c.height) { o.width = c.width; o.height = c.height; }
+    // Only round the points drawn (`pts`, world x, y pairs), well out past them: the whole canvas
+    // otherwise.
+    let x0 = 0, y0 = 0, x1 = o.width, y1 = o.height;
+    if (pts) {
+      const pad = SHADE_PAD * Math.hypot(M.a, M.b);
+      let lx = Infinity, ly = Infinity, hx = -Infinity, hy = -Infinity;
+      for (let i = 0; i + 1 < pts.length; i += 2) {
+        const x = M.a * pts[i] + M.c * pts[i + 1] + M.e, y = M.b * pts[i] + M.d * pts[i + 1] + M.f;
+        lx = Math.min(lx, x); hx = Math.max(hx, x); ly = Math.min(ly, y); hy = Math.max(hy, y);
+      }
+      x0 = Math.max(0, Math.floor(lx - pad)); y0 = Math.max(0, Math.floor(ly - pad));
+      x1 = Math.min(o.width, Math.ceil(hx + pad)); y1 = Math.min(o.height, Math.ceil(hy + pad));
+      if (!(x1 > x0 && y1 > y0)) return;
+    }
+    const w = x1 - x0, h = y1 - y0;
     const octx = o.getContext('2d');
+    octx.save();
     octx.setTransform(1, 0, 0, 1, 0, 0);
     octx.globalAlpha = 1; octx.globalCompositeOperation = 'source-over';
-    octx.clearRect(0, 0, o.width, o.height);
-    octx.setTransform(main.getTransform());
+    octx.clearRect(x0, y0, w, h);
+    octx.beginPath(); octx.rect(x0, y0, w, h); octx.clip();
+    octx.setTransform(M);
     octx.globalAlpha = main.globalAlpha;
     this.ctx = octx;
     try { draw(); } finally { this.ctx = main; }
     octx.setTransform(1, 0, 0, 1, 0, 0);
-    octx.globalAlpha = shade.alpha;
     octx.globalCompositeOperation = 'source-atop';
-    octx.fillStyle = `rgb(${shade.color.join(',')})`;
-    octx.fillRect(0, 0, o.width, o.height);
+    for (const sh of list) {
+      octx.globalAlpha = sh.alpha;
+      octx.fillStyle = `rgb(${sh.color.join(',')})`;
+      octx.fillRect(x0, y0, w, h);
+    }
+    octx.restore();
     main.save();
     main.setTransform(1, 0, 0, 1, 0, 0);
     main.globalAlpha = 1;
-    main.drawImage(o, 0, 0);
+    main.drawImage(o, x0, y0, w, h, x0, y0, w, h);
     main.restore();
   }
 
@@ -1508,7 +1640,7 @@ export class Renderer {
   }
 
   /** A HUD meter in the original damage bar's style: a label, a bar filled to `share`, and optionally a reading just right of the bar. */
-  meter(name, share, y, reading = '', under = '') {
+  meter(name, share, y, reading = '', under = '', flash = 0) {
     const ctx = this.ctx;
     // The label's left edge lines up with the bar's.
     // Placed by their baselines, not the tops of their lines: where a line's top is above the
@@ -1525,8 +1657,14 @@ export class Renderer {
     if (under) this.text(under, rx, ry + 14, small);
     ctx.fillStyle = 'rgba(0,0,0,0.25)';
     ctx.fillRect(13.1, y + 17.5, 80, 10);
-    ctx.fillStyle = 'rgba(255,255,255,0.8)';
+    // (the damage bar flashes red as the truck takes damage: hitFlash)
+    ctx.fillStyle = flash > 0.01 ? `rgba(255,${Math.round(255 - 190 * flash)},${Math.round(255 - 205 * flash)},${0.8 + 0.15 * flash})` : 'rgba(255,255,255,0.8)';
     ctx.fillRect(13.1, y + 17.5, 80 * Math.max(0, Math.min(1, share)), 10);
+    if (flash > 0.01) {
+      ctx.strokeStyle = `rgba(255,70,50,${0.75 * flash})`;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(13.1 - 1, y + 17.5 - 1, 80 + 2, 12);
+    }
     // the end bars either side, as the original's damage bar had
     ctx.fillStyle = 'rgba(255,255,255,0.95)';
     ctx.fillRect(13.1 - 3.2, y + 17.5, 1.7, 10);
@@ -1559,7 +1697,7 @@ export class Renderer {
     // The right-hand readouts keep to the view's right edge, however wide it is.
     const R = this.hudW - 10;
     let y = 7.5;
-    if (game.rules.damage) { this.meter('damage', game.damage / 1000, y); y += 34; }
+    if (game.rules.damage) { this.meter('damage', game.damage / 1000, y, '', '', game.rules.retro ? 0 : this.flash || 0); y += 34; }
     // Outside 2006 Mode: the speedometer (the bar's scale squeezes high speeds: units.js).
     if (!game.rules.retro) {
       // (past the speed of sound, the Mach number too)

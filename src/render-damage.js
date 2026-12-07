@@ -303,25 +303,44 @@ const SMOKE = {
   max: 90,
 };
 
+/** A damaged truck's wisps of smoke (Smoke.wisp), from WISP.from damage up to a wreck. */
+export const WISP = {
+  from: 550,           // damage at which they start
+  gap: 1.8,            // seconds between bursts at the start (a fifth of that near a wreck)
+  burst: 0.09,         // seconds between the puffs of a burst
+  life: 1.5,
+  grow: 12,
+  r0: 3,
+  alpha: [0.3, 0.6],   // how thick: at the start, near a wreck
+};
+
+/** How near a wreck the damage is, for the wisps (0: none yet, 1: about to be wrecked). */
+export const wispShare = (damage) => Math.max(0, Math.min(1, (damage - WISP.from) / (1000 - WISP.from)));
+
 /**
  * A wreck's smoke: puffs from its engine that rise, spread and fade. Kept in the world without
  * its scrolling (`shift`: game.shiftTotal), so they stay put as the world moves. Timed by real
  * seconds, only while `running`.
  */
 export class Smoke {
-  constructor() { this.puffs = []; this.wait = 0; this.puff = null; this.seed = seeded(77); }
+  constructor() { this.puffs = []; this.wait = 0; this.left = 0; this.puff = null; this.seed = seeded(77); }
 
   clear() { this.puffs.length = 0; this.wait = 0; this.time = 0; }
 
-  /** Move on by dt seconds, putting out puffs at (x, y) (world px, with the shift added). */
-  step(dt, at) {
+  /** Move the puffs on by dt seconds, and drop the old ones. */
+  advance(dt) {
     for (const p of this.puffs) {
       p.age += dt;
       p.x += (SMOKE.drift + p.vx) * dt;
-      p.y -= SMOKE.rise * (1 - p.age / SMOKE.life * 0.5) * dt;
-      p.r += SMOKE.grow * dt;
+      p.y -= SMOKE.rise * (1 - p.age / p.life * 0.5) * dt;
+      p.r += p.grow * dt;
     }
-    this.puffs = this.puffs.filter((p) => p.age < SMOKE.life);
+    this.puffs = this.puffs.filter((p) => p.age < p.life);
+  }
+
+  /** A wreck's smoke: move on by dt seconds, putting out puffs at (x, y) (world px, with the shift added). */
+  step(dt, at) {
+    this.advance(dt);
     this.time = (this.time || 0) + dt;
     if (!at || this.time < SMOKE.delay) return;
     const thick = Math.min(1, (this.time - SMOKE.delay) / SMOKE.ramp);
@@ -329,7 +348,27 @@ export class Smoke {
     while (this.wait <= 0 && this.puffs.length < SMOKE.max) {
       this.wait += SMOKE.every / (0.35 + 0.65 * thick);
       const r = this.seed;
-      this.puffs.push({ x: at[0] + (r() - 0.5) * 6, y: at[1] + (r() - 0.5) * 4, vx: (r() - 0.5) * 14, r: SMOKE.r0 + r() * 3, age: 0, dark: 0.3 + r() * 0.5 });
+      this.puffs.push({ x: at[0] + (r() - 0.5) * 6, y: at[1] + (r() - 0.5) * 4, vx: (r() - 0.5) * 14, r: SMOKE.r0 + r() * 3, age: 0, dark: 0.3 + r() * 0.5, life: SMOKE.life, grow: SMOKE.grow, a: 1 });
+    }
+  }
+
+  /**
+   * A badly damaged truck's smoke, before it's wrecked: now and then a thin wisp from the engine,
+   * more often and a little darker the nearer it is to a wreck (`q`, 0..1: wispShare).
+   */
+  wisp(dt, at, q) {
+    this.advance(dt);
+    this.time = 0;
+    if (!at || q <= 0) { this.wait = 0.4; return; }
+    this.wait -= dt;
+    while (this.wait <= 0 && this.puffs.length < SMOKE.max) {
+      const r = this.seed;
+      // (bursts of a few puffs, with gaps between that shrink as the damage grows)
+      if (this.left > 0) { this.left--; this.wait += WISP.burst; } else {
+        this.left = Math.floor(r() * (1 + 2.5 * q));
+        this.wait += WISP.gap * (1 - 0.8 * q) * (0.6 + 0.8 * r());
+      }
+      this.puffs.push({ x: at[0] + (r() - 0.5) * 4, y: at[1] + (r() - 0.5) * 3, vx: (r() - 0.5) * 8, r: WISP.r0 + r() * 2, age: 0, dark: (0.1 + 0.5 * q) * r(), life: WISP.life * (0.7 + 0.6 * r()), grow: WISP.grow, a: WISP.alpha[0] + (WISP.alpha[1] - WISP.alpha[0]) * q });
     }
   }
 
@@ -363,9 +402,9 @@ export class Smoke {
     const { dark, light } = this.sprite();
     ctx.save();
     for (const p of this.puffs) {
-      const t = p.age / SMOKE.life;
+      const t = p.age / p.life;
       // thick and dark from the engine, greyer and thinner as it rises
-      const a = Math.min(1, p.age / 0.15) * (1 - t) ** 1.4 * 0.75;
+      const a = Math.min(1, p.age / 0.15) * (1 - t) ** 1.4 * 0.75 * p.a;
       const x = p.x - shift[0], y = p.y - shift[1];
       ctx.globalAlpha = a * (1 - t) * p.dark;
       ctx.drawImage(dark, x - p.r, y - p.r, p.r * 2, p.r * 2);
@@ -381,4 +420,72 @@ export function enginePoint(f, x, y, ang, scale) {
   const lx = (f.tx + f.img.width * ENGINE[0]) * scale, ly = (f.ty + f.img.height * ENGINE[1]) * scale;
   const c = Math.cos(ang), s = Math.sin(ang);
   return [x + lx * c - ly * s, y + lx * s + ly * c];
+}
+
+// ---- struts and tyres
+
+/** Each strut's bend (degrees) when wrecked, and the stage of marks it starts bending after. */
+const STRUTS = [[16, 2], [-12, 3], [20, 1], [-14, 2]];
+
+/**
+ * How far strut `i` (truck()'s order: the body's two, then the rear and front wheels') is bent at
+ * damage `stage`, in degrees: a kink in the middle, more at each stage once it's started.
+ */
+export function strutBend(i, stage) {
+  const [most, after] = STRUTS[i % STRUTS.length];
+  return stage > after ? most * (stage - after) / (WRECKED_STAGE - after) : 0;
+}
+
+/** How hard the struts rattle (degrees, up and down) at damage `stage`, at full speed. */
+export const rattle = (stage) => [0, 0, 0, 0.7, 1.3, 2, 2][stage] || 0;
+
+/** How far the hub is knocked off the tyre's centre (the tyre art's px), at damage `stage`. */
+export const hubKnock = (stage) => [0, 0, 0, 0, 1.2, 2, 2.6][stage] || 0;
+
+const tyres = new Map(); // tyre art -> [which][stage] -> frame
+
+/**
+ * The tyre frame `f` worn by damage `stage`: chunks out of the tread and scuffs on the side, in
+ * their own places on each wheel (`which`: 0 rear, 1 front). Drawn once and kept.
+ */
+export function damagedTyre(f, which, stage) {
+  if (!stage || typeof document === 'undefined') return f;
+  let all = tyres.get(f.img);
+  if (!all) tyres.set(f.img, (all = [[], []]));
+  if (all[which][stage]) return all[which][stage];
+  const w = f.img.width, h = f.img.height, cx = -f.tx, cy = -f.ty;
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.drawImage(f.img, 0, 0);
+  // the tyre's outer radius: its furthest solid pixel from the middle
+  const d = g.getImageData(0, 0, w, h).data;
+  let R = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (d[(y * w + x) * 4 + 3] > 128) R = Math.max(R, Math.hypot(x + 0.5 - cx, y + 0.5 - cy));
+  const rnd = seeded(4241 + which * 977);
+  const chunks = [], scuffs = [];
+  for (let k = 0; k < 6; k++) chunks.push({ a: (k + rnd() * 0.6) / 6 * Math.PI * 2, size: 4 + rnd() * 3 });
+  for (let k = 0; k < 6; k++) scuffs.push({ a: rnd() * Math.PI * 2, len: 0.3 + rnd() * 0.4, r: 0.68 + rnd() * 0.15 });
+  const nChunks = [0, 0, 1, 2, 3, 4, 6][stage], nScuffs = [0, 1, 2, 3, 4, 5, 6][stage];
+  // scuffs: rubbed lighter, in arcs round the sidewall
+  g.globalCompositeOperation = 'source-atop';
+  g.lineCap = 'round';
+  for (const s of scuffs.slice(0, nScuffs)) {
+    g.strokeStyle = 'rgba(205,195,180,0.4)';
+    g.lineWidth = 2;
+    g.beginPath(); g.arc(cx, cy, R * s.r, s.a, s.a + s.len); g.stroke();
+    g.strokeStyle = 'rgba(150,122,88,0.35)';
+    g.lineWidth = 3.5;
+    g.beginPath(); g.arc(cx, cy, R * (s.r + 0.1), s.a + 0.2, s.a + 0.2 + s.len * 0.7); g.stroke();
+  }
+  // chunks: bitten out of the tread
+  g.globalCompositeOperation = 'destination-out';
+  g.fillStyle = '#000';
+  for (const k of chunks.slice(0, nChunks)) {
+    const x = cx + Math.cos(k.a) * R, y = cy + Math.sin(k.a) * R;
+    g.save(); g.translate(x, y); g.rotate(k.a);
+    g.beginPath(); g.ellipse(0, 0, k.size, k.size * 0.7, 0, 0, Math.PI * 2); g.fill();
+    g.restore();
+  }
+  return (all[which][stage] = { ...f, img: c });
 }
