@@ -29,7 +29,9 @@ npm dependencies. Keep it that way unless there's a strong reason to change.
 - `src/assets.js`: image and level loading, tile preparation, font stacks.
 - `index.html` / `style.css`: page shell, loading screen, touch controls.
 - `src/render-damage.js`: the truck's damage marks (scratches, chips, dents, cracks, soot: more at
-  each of `DAMAGE_STAGES`, painted over the body's art and kept), bent struts (`strutBend`, with a
+  each of `DAMAGE_STAGES`, painted over the body's art and kept; since 1.28.0 the body's scuffs,
+  scrapes, dents and crumples go where it hit the ground: `game.hits`, damage by direction in the
+  body's frame, `HIT_DIRS`, noted by `Game.addHit`, drawn by `hitFrame`), bent struts (`strutBend`, with a
   `rattle` while driving), the struts', tyres' and hubs' marks (`damagedBar`, `damagedTyre`, `damagedHub`:
   scuffs in the dirt's colour, `DUST`, and scratches; the shapes are kept), and the smoke (`Smoke`: wisps
   from a badly damaged truck's engine, `wispShare`, and a wreck's thick smoke; `Renderer.smoke` draws
@@ -92,6 +94,8 @@ npm dependencies. Keep it that way unless there's a strong reason to change.
   `funkytruck.padMap`), set on the Controller screen (`padMap`, from Options); `pollGamepads` in
   main.js reads them. Menus always use the stick / d-pad, A and B.
 - `src/version.js`: the version on the title screen (the Pages deploy stamps in the commit).
+- The site's icon is drawn from the truck's look (`Renderer.truckIcon`, `updateIcon` in main.js);
+  `assets/favicon-32.png` and `icon-256.png` are only what shows before the game loads.
 - `assets/stunts.json`: the stunt tracks (after the nine stages; in Time Trial as tracks TRIAL_STUNTS on), built by
   `node tools/make-stunts.mjs` from the stages' own column shapes and joins, stored a column at a
   time (`unpackLevel` in `game.js`). Edit the designs in that script and rerun it; don't hand-edit
@@ -172,9 +176,10 @@ npm dependencies. Keep it that way unless there's a strong reason to change.
   switches at the side of that mode's screen (`option()`).
 - Players see Time Trial as **Stages** (since 1.24.20; the code still calls it Time Trial / `trial`).
 - Practice was merged into Time Trial (`mode: 'trial'`, `startTrial`): its screen (`trialSelect`) has the
-  stages, All Nine, the stunt tracks and the Tricks / Damage / 2006 Mode / Ghost switches. Its
-  stages have Classic's ceiling and scrape (`trackRules`). A time only counts with damage on
-  (`timeCounts`); stunt tracks keep a best trick score
+  stages, All Nine, the stunt tracks and the Practice Mode / Ghost switches (since 1.28.0: tricks
+  always off on the nine stages, always on on the stunt tracks, never 2006 Mode). Its
+  stages have Classic's ceiling and scrape (`trackRules`). Practice Mode is `practiceDamage` false:
+  no damage and nothing recorded (`timeCounts`, `stuntCounts`, throwaway stats); stunt tracks keep a best trick score
   (`stuntBests`). `mode: 'practice'` (`startPractice`) is still there, with no menu of its own: the
   tests and `?test=play` use it for a plain one-stage run.
 - Quitting a Time Trial run goes back to its stage list, and Classic to its screen (`Game.quitScreen`).

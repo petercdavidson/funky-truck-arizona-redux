@@ -62,10 +62,11 @@ test('Esc wreck: anywhere but 2006 Mode, once, and the run goes on', () => {
   g.startCampaign({ retro: true });
   settle(g, 150);
   assert.equal(g.selfWreck(), false, 'not in 2006 Mode');
-  g.trialRetro = true;
-  g.startTrial(1);
+  g.trialRetro = true; g.practiceDamage = false;
+  g.startPractice(1);
   settle(g, 150);
-  assert.equal(g.selfWreck(), false, 'not in Time Trial\'s 2006 Mode either');
+  assert.equal(g.selfWreck(), false, 'not in Practice\'s 2006 Mode either');
+  g.practiceDamage = true;
   for (const start of [() => g.startCampaign({ tricks: false }), () => g.startCampaign({ tricks: true })]) {
     start();
     settle(g, 150);

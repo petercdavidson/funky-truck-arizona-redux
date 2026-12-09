@@ -290,6 +290,87 @@ export function damagedFrame(f, bodyIndex, stage, base = f) {
   return (byStage[stage] = { ...f, img: c });
 }
 
+// ---- marks where the body hit the ground
+
+/**
+ * How much damage taken on one side of the body (`game.hits`) makes each mark there, and the most
+ * marks on one side: the first is a scuff, then a scrape, a dent, another scuff, a crumpled-in
+ * corner and a deep scrape (HIT_KINDS).
+ */
+const MARK_EVERY = 30, HIT_KINDS = ['scuff', 'scrape', 'dent', 'scuff', 'crumple', 'bigScrape'];
+/** How far in from the outline's furthest point a mark on that side may go (art px). */
+const SIDE_DEPTH = 7;
+
+const sides = new Map();   // `${body},${d},${n}` -> the edge points on that side
+
+/** The edge points of the body's outline on the side facing direction d of n (art px). */
+function sideOf(map, body, d, n) {
+  const key = `${body},${d},${n}`;
+  let pts = sides.get(key);
+  if (pts) return pts;
+  const a = (d / n) * Math.PI * 2, dx = Math.cos(a), dy = Math.sin(a);
+  // facing that way, near the furthest that way the body goes
+  const facing = map.edge.filter(([, , nx, ny]) => nx * dx + ny * dy > 0.35);
+  const from = facing.length ? facing : map.edge;
+  const far = Math.max(...from.map(([x, y]) => x * dx + y * dy));
+  pts = from.filter(([x, y]) => x * dx + y * dy > far - SIDE_DEPTH);
+  sides.set(key, pts);
+  return pts;
+}
+
+/** The k-th mark on the side facing direction d of n: a mark as marksFor makes them, there. */
+function hitMark(map, body, d, n, k) {
+  const rnd = seeded(body * 7919 + d * 131 + k * 17 + 5);
+  const pts = sideOf(map, body, d, n);
+  const [x, y, nx, ny] = pts[Math.floor(rnd() * pts.length)];
+  const kind = HIT_KINDS[k % HIT_KINDS.length];
+  if (kind === 'scuff') return { kind, x: x - nx * 3, y: y - ny * 3, a: Math.atan2(nx, -ny) + (rnd() - 0.5) * 0.4, len: 10 + rnd() * 12, seed: rnd() };
+  if (kind === 'scrape' || kind === 'bigScrape') return { kind: 'scrape', x: x - nx * 2, y: y - ny * 2, a: Math.atan2(nx, -ny), len: (kind === 'bigScrape' ? 8 : 5) + rnd() * 6, wid: 1.6 + rnd() * 1.6, seed: rnd() };
+  if (kind === 'dent') return { kind, x: x - nx * 6, y: y - ny * 6, r: 6 + rnd() * 4, squash: 0.45 + rnd() * 0.3, a: Math.atan2(ny, nx) + Math.PI / 2 + (rnd() - 0.5) * 0.6, depth: 1, seed: rnd() };
+  return { kind: 'crumple', x: x - nx * 5, y: y - ny * 5, nx, ny, r: 9 + rnd() * 4, folds: 2 + Math.floor(rnd() * 2), seed: rnd() };
+}
+
+/** The kinds of stage mark that go on whatever hit the body (dust, the dusty film, a cracked window). */
+const ALL_OVER = new Set(['dust', 'film', 'glass']);
+const hitPictures = new Map(); // body art -> Map(marks shown -> frame)
+
+/**
+ * The body frame `f` marked where it has hit the ground (`hits`, game.hits): on each side, a mark
+ * for every MARK_EVERY damage taken there; with the dust, film and cracked window of damage
+ * `stage` all over. With no hits noted (all damage from elsewhere) it's `damagedFrame`'s marks.
+ */
+export function hitFrame(f, bodyIndex, stage, hits, base = f) {
+  if (typeof document === 'undefined') return f;
+  const counts = (hits || []).map((h) => Math.min(HIT_KINDS.length, Math.floor(h / MARK_EVERY)));
+  if (!counts.some(Boolean)) return damagedFrame(f, bodyIndex, stage, base);
+  const key = `${stage}:${counts.join(',')}`;
+  let byKey = hitPictures.get(f.img);
+  if (!byKey) hitPictures.set(f.img, (byKey = new Map()));
+  const have = byKey.get(key);
+  if (have) return have;
+  let info = maps.get(bodyIndex);
+  if (!info) {
+    const map = bodyMap(base.img);
+    info = { map, marks: marksFor(map, 9137 + bodyIndex * 7919) };
+    maps.set(bodyIndex, info);
+  }
+  const { w, h } = info.map;
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const g = c.getContext('2d');
+  g.drawImage(f.img, 0, 0);
+  light = lightness(g, w, h);
+  g.globalCompositeOperation = 'source-atop';
+  for (let s = 0; s < stage; s++) for (const m of info.marks[s]) if (ALL_OVER.has(m.kind) && m.kind !== 'film') paint(g, m, w, h, info.map);
+  counts.forEach((c, d) => { for (let k = 0; k < c; k++) paint(g, hitMark(info.map, bodyIndex, d, counts.length, k), w, h, info.map); });
+  for (let s = 0; s < stage; s++) for (const m of info.marks[s]) if (m.kind === 'film') paint(g, m, w, h, info.map);
+  const frame = { ...f, img: c };
+  // (only the latest few kept: a run makes a new one each time a mark is added)
+  if (byKey.size >= 6) byKey.delete(byKey.keys().next().value);
+  byKey.set(key, frame);
+  return frame;
+}
+
 // ---- smoke
 
 /** Where the smoke comes from, in the body art's own pixels (as a share of its size): the engine. */

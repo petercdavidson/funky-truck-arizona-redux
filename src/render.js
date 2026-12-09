@@ -8,7 +8,7 @@ import { HUD_FONT, TITLE_FONT, BODY_PAINTS, tileImage } from './assets.js';
 import { TRICK } from './tricks.js';
 import { VERSION, BUILD } from './version.js';
 import { Wreck } from './wreck.js';
-import { damagedFrame, damageStage, Smoke, enginePoint, wispShare, strutBend, rattle, damagedTyre, damagedHub, damagedBar } from './render-damage.js';
+import { damagedFrame, hitFrame, damageStage, Smoke, enginePoint, wispShare, strutBend, rattle, damagedTyre, damagedHub, damagedBar } from './render-damage.js';
 import { EXTRA_SHAPES } from './extra-shapes.js';
 import { TRIAL_ALL, TRIAL_STUNTS, formatTime, formatGap } from './trial.js';
 import { battleBack, battleFront, battleHud } from './render-battle.js';
@@ -53,6 +53,8 @@ const BACKDROP = { y: 0.06, up: 80, down: 420 };
 const TRUCK_SHADE = 0.6;
 /** The red flash as the truck takes damage (Renderer.hitFlash): the least it flashes for any damage, the damage that adds a full flash, how fast it fades (a second), and how red the truck goes. */
 const HIT = { least: 0.55, full: 150, fade: 1.8, tint: 0.28, red: [255, 40, 30] };
+/** The truck's points at rest, as the garage truck settles (for the site's icon, Renderer.truckIcon). */
+const ICON_POSE = [288, 172, 252, 170, 324, 170, 263, 147, 313, 147];
 /** The smoke's resolution: device pixels to a world pixel (Renderer.smoke). */
 const SMOKE_RES = 1.25;
 /** How far round the truck (world px) `shaded` works. */
@@ -232,15 +234,13 @@ const tallTrialCard = (i) => r(20 + 110 * (i % 3), 70 + 74 * Math.floor(i / 3), 
 const TRIAL_ALL_CARD = r(112, 228, 292, 34), TALL_TRIAL_ALL_CARD = r(20, 292, 320, 44);
 const stuntCard = (i) => r(112 + 100 * i, 290, 92, 50);
 const tallStuntCard = (i) => r(20 + 110 * i, 372, 100, 62);
-/** Time Trial's switches: [label, action]. */
+/** Time Trial's switches: [label, action]. Practice Mode is damage off (`practiceDamage` false). */
 const TRIAL_OPTIONS = [
-  [(g) => `Tricks: ${onOff(g.trialTricks && !g.trialRetro)}`, 'trialTricks'],
-  [(g) => `Damage: ${onOff(g.practiceDamage)}`, 'practiceDamage'],
-  [(g) => `2006 Mode: ${onOff(g.trialRetro)}`, 'trialRetro'],
+  [(g) => `Practice Mode: ${onOff(!g.practiceDamage)}`, 'practiceDamage'],
   [(g) => `Ghost: ${onOff(g.ghostOn)}`, 'ghostOn'],
 ];
-/** Why a Time Trial run's time won't count, if it won't (for the screen and the game-over box). */
-const trialNote = (g) => (!g.practiceDamage ? 'Damage off: times aren\'t records' : 'Times count with damage on');
+/** What Practice Mode does, or that runs are recorded (for the Stages screen). */
+const trialNote = (g) => (!g.practiceDamage ? 'Practice Mode: no damage, and no times or scores recorded' : 'Times and scores are recorded');
 /**
  * Classic's switches, as checkboxes: [label, action, checked, greyed out, why]. Tricks and 2006 Mode
  * don't go together, so while one is ticked the other is greyed out, with a note saying why.
@@ -482,7 +482,7 @@ export function runName(game) {
   if (game.mode === 'sandbox') return `Sandbox  ·  ${game.onCourse ? `${game.courseName}  ·  ${game.metres} m` : game.sandboxCustom ? game.customLevel.name : game.stageName(game.level)}`;
   const R = game.rules, retro = R.retro && '2006 Mode', noDamage = !R.damage && 'no damage';
   const with_ = (name, rules) => (rules.filter(Boolean).length ? `${name}  (${rules.filter(Boolean).join(', ')})` : name);
-  if (game.mode === 'trial') return with_(`Stages  ·  ${trialName(game, game.track)}`, [retro, noDamage, R.tricks === false && !R.retro && 'no tricks']);
+  if (game.mode === 'trial') return with_(`Stages  ·  ${trialName(game, game.track)}`, [!R.damage && 'Practice Mode']);
   if (game.mode === 'custom') return with_(game.customLevel.name, [retro, noDamage]);
   const stage = game.stageName(game.level);
   if (game.mode === 'campaign') return `${classicName(game)}  ·  ${stage}`;
@@ -896,7 +896,7 @@ export class Renderer {
    * The truck. With damage (`stage` of marks, render-damage.js) its body is marked, its struts
    * bent and marked, its tyres and hubs scuffed; `shake` (degrees) rattles the struts.
    */
-  truck(T, rearRot, frontRot, look, stage = 0, shake = 0) {
+  truck(T, rearRot, frontRot, look, stage = 0, shake = 0, hits = null) {
     const ctx = this.ctx;
     // J5735, k6835 (darker frame), then H3535, i4635: bars from the centre to each point.
     const bars = [[6, 1], [8, 1], [2, 0], [4, 0]];
@@ -911,7 +911,7 @@ export class Renderer {
     const ang = Math.atan2(T[9] - T[7], T[8] - T[6]);
     ctx.rotate(ang);
     ctx.scale(0.7, 0.7);
-    this.body(look, stage);
+    this.body(look, stage, hits);
     ctx.restore();
     this.engineAt = enginePoint(this.a.paints[look.body][look.paint], T[6], T[7], ang, 0.7);
     this.wheel(T[2], T[3], rearRot, look, stage, 0);
@@ -931,8 +931,9 @@ export class Renderer {
   }
 
   /** The truck's body in its paint, with the marks of damage `stage` (render-damage.js). */
-  body(look, stage = 0) {
-    this.frame('body', look.body, damagedFrame(this.a.paints[look.body][look.paint], look.body, stage, this.a.paints[look.body][0]));
+  body(look, stage = 0, hits = null) {
+    const f = this.a.paints[look.body][look.paint], base = this.a.paints[look.body][0];
+    this.frame('body', look.body, hits ? hitFrame(f, look.body, stage, hits, base) : damagedFrame(f, look.body, stage, base));
   }
 
   /**
@@ -964,7 +965,7 @@ export class Renderer {
   }
 
   /** A wrecked truck's loose pieces. W holds the (interpolated) points of game.wreck. */
-  wreck(wreck, W, look, stage = 0) {
+  wreck(wreck, W, look, stage = 0, hits = null) {
     const ctx = this.ctx;
     wreck.bars.forEach((b, i) => this.bar(W[b.a * 2], W[b.a * 2 + 1], W[b.b * 2], W[b.b * 2 + 1], b.frame, strutBend(i, stage), damagedBar(this.a.sprites.bar[b.frame], i, stage)));
     const pose = Wreck.bodyPose(W, wreck.body, wreck.shape);
@@ -972,7 +973,7 @@ export class Renderer {
     ctx.translate(pose.x, pose.y);
     ctx.rotate(pose.ang);
     ctx.scale(0.7, 0.7);
-    this.body(look, stage);
+    this.body(look, stage, hits);
     ctx.restore();
     this.engineAt = enginePoint(this.a.paints[look.body][look.paint], pose.x, pose.y, pose.ang, 0.7);
     wreck.wheels.forEach((w, i) => this.wheel(W[w.p * 2], W[w.p * 2 + 1], w.rot, look, stage, i));
@@ -1140,12 +1141,12 @@ export class Renderer {
     const flash = this.hitFlash(game, marks);
     const shades = [shade, flash > 0.01 && { color: HIT.red, alpha: flash * HIT.tint }];
     this.engineAt = null;
-    if (game.wreck && v.W) this.shaded(shades, () => this.wreck(game.wreck, v.W, game.look, marks ? damageStage(game.damage, true) : 0), v.W);
+    if (game.wreck && v.W) this.shaded(shades, () => this.wreck(game.wreck, v.W, game.look, marks ? damageStage(game.damage, true) : 0, marks && game.hits), v.W);
     else {
       const stage = marks ? damageStage(game.damage) : 0;
       // (the struts rattle as it goes along, more the faster it goes)
       const shake = game.screen === 'playing' ? rattle(stage) * Math.min(1, game.speedKmh / 60) : 0;
-      this.shaded(shades, () => this.truck(v.T, v.rr, v.fr, game.look, stage, shake), v.T);
+      this.shaded(shades, () => this.truck(v.T, v.rr, v.fr, game.look, stage, shake, marks && game.hits), v.T);
     }
     if (marks) this.smoke(game);
     if (game.battle) battleFront(this, game, v);
@@ -1654,14 +1655,10 @@ export class Renderer {
     if (under) this.text(under, rx, ry + 14, small);
     ctx.fillStyle = 'rgba(0,0,0,0.25)';
     ctx.fillRect(13.1, y + 17.5, 80, 10);
-    // (the damage bar flashes red as the truck takes damage: hitFlash)
-    ctx.fillStyle = flash > 0.01 ? `rgba(255,${Math.round(255 - 190 * flash)},${Math.round(255 - 205 * flash)},${0.8 + 0.15 * flash})` : 'rgba(255,255,255,0.8)';
+    // (the damage bar flashes red as the truck takes damage: hitFlash; only the bar's own colour
+    // changes, nothing is drawn round it)
+    ctx.fillStyle = flash > 0.01 ? `rgba(255,${Math.round(255 - 215 * flash)},${Math.round(255 - 225 * flash)},${0.8 + 0.2 * flash})` : 'rgba(255,255,255,0.8)';
     ctx.fillRect(13.1, y + 17.5, 80 * Math.max(0, Math.min(1, share)), 10);
-    if (flash > 0.01) {
-      ctx.strokeStyle = `rgba(255,70,50,${0.75 * flash})`;
-      ctx.lineWidth = 2;
-      ctx.strokeRect(13.1 - 1, y + 17.5 - 1, 80 + 2, 12);
-    }
     // the end bars either side, as the original's damage bar had
     ctx.fillStyle = 'rgba(255,255,255,0.95)';
     ctx.fillRect(13.1 - 3.2, y + 17.5, 1.7, 10);
@@ -1777,6 +1774,51 @@ export class Renderer {
   // a page TALL_W across. `this.tall` says which. The menu screens were bitmaps with their text
   // baked in; they are now drawn from the plain backdrop plus the original art's keycaps and
   // boxes, with the words as live text.
+
+  /**
+   * The site's icon (main.js puts it on the page whenever the truck's look changes): your truck,
+   * its body, paint, tyres and hubs (never its damage), at rest (ICON_POSE), on the old icon's sky
+   * and dirt. A square canvas `size` px across.
+   */
+  truckIcon(look, size) {
+    const pose = ICON_POSE;
+    // The truck drawn big on a scratch canvas, then cut to its own outline (found from its pixels)
+    // and fitted into the icon.
+    const W = 360, H = 260, scratch = document.createElement('canvas');
+    scratch.width = W; scratch.height = H;
+    const saved = this.ctx;
+    this.ctx = scratch.getContext('2d', { willReadFrequently: true });
+    try {
+      const cx = (pose[2] + pose[4]) / 2, cy = (pose[3] + pose[5]) / 2;
+      this.ctx.translate(W / 2 - cx, H * 0.62 - cy);
+      this.truck(pose, 0, 0, look);
+    } finally { this.ctx = saved; }
+    const px = scratch.getContext('2d').getImageData(0, 0, W, H).data;
+    let x0 = W, y0 = H, x1 = 0, y1 = 0;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      if (px[(y * W + x) * 4 + 3] > 24) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+    }
+    const icon = document.createElement('canvas');
+    icon.width = icon.height = size;
+    const c = icon.getContext('2d');
+    const sky = c.createLinearGradient(0, 0, 0, size);
+    sky.addColorStop(0, '#7fb6e3'); sky.addColorStop(0.75, '#d6e8f2');
+    c.fillStyle = sky; c.fillRect(0, 0, size, size);
+    // the dirt along the bottom, a little bumpy, as on the old icon
+    const ground = size * 0.8;
+    c.fillStyle = '#8a5a35';
+    c.beginPath(); c.moveTo(0, size);
+    for (let i = 0; i <= 8; i++) c.lineTo((size * i) / 8, ground + size * 0.02 * Math.sin(i * 2.3));
+    c.lineTo(size, size); c.fill();
+    c.fillStyle = '#6e4428'; c.fillRect(0, size * 0.9, size, size * 0.1);
+    if (x1 > x0) {
+      // as big as fits, its tyres on the dirt
+      const w = x1 - x0 + 1, h = y1 - y0 + 1, k = Math.min((size * 0.94) / w, (size * 0.86) / h);
+      c.imageSmoothingQuality = 'high';
+      c.drawImage(scratch, x0, y0, w, h, (size - w * k) / 2, ground + size * 0.03 - h * k, w * k, h * k);
+    }
+    return icon;
+  }
 
   /** The garage truck, with its resting point (288, 170) moved to (x, y) and scaled by k. */
   showTruck(game, v, x, y, k = 1) {
@@ -2027,7 +2069,7 @@ export class Renderer {
       card(TALL_TRIAL_ALL_CARD, 'All Nine', best(TRIAL_ALL), 16, 13);
       if (stunts) this.text('Stunt Tracks', cx, 344, { size: 15, weight: '700' });
       for (let i = 0; i < stunts; i++) card(tallStuntCard(i), game.stageName(9 + i), score(TRIAL_STUNTS + i), 13, 12);
-      this.text(trialNote(game), cx, 522, { ...note, size: 12 });
+      this.text(trialNote(game), cx, 500, { ...note, size: 12 });
     } else {
       this.text('Stages', 258, 10, { size: 20, weight: '800' });
       this.text('Race the clock and your best run\'s ghost, or score tricks on the stunt tracks', 258, 36, { ...note, size: 11 });
@@ -2035,7 +2077,7 @@ export class Renderer {
       card(TRIAL_ALL_CARD, 'All Nine', best(TRIAL_ALL), 13, 11);
       if (stunts) this.text('Stunt Tracks', 258, 270, { size: 12.5, weight: '700' });
       for (let i = 0; i < stunts; i++) card(stuntCard(i), game.stageName(9 + i), score(TRIAL_STUNTS + i), 12, 11);
-      this.wrapText(trialNote(game), 494, 202, 132, { ...note, size: 10.5 }, 13);
+      this.wrapText(trialNote(game), 494, 150, 132, { ...note, size: 10.5 }, 13);
     }
     this.buttons('trialSelect', game);
   }
@@ -2301,13 +2343,13 @@ export class Renderer {
       // a stunt track: the trick score, and the track's best (kept with damage on)
       const r = game.stuntResult, best = game.stuntBests[game.track];
       if (r?.record) title = 'New Best!';
-      lines = [`Score: ${game.lastScore.toLocaleString('en-US')}`, !game.stuntCounts ? 'Damage off: not kept as a best' : best ? `Best: ${best.toLocaleString('en-US')}` : ''];
+      lines = [`Score: ${game.lastScore.toLocaleString('en-US')}`, !game.stuntCounts ? 'Practice Mode: not kept as a best' : best ? `Best: ${best.toLocaleString('en-US')}` : ''];
     } else if (game.mode === 'trial') {
       const r = game.trialResult, best = game.trialBests[game.track];
       if (!r) lines = ['Did not finish', best ? `Best: ${formatTime(best)}` : ''];
       else if (!r.counts) {
         title = 'Finished';
-        lines = [`Time: ${formatTime(r.time)}`, 'Damage off: not a record'];
+        lines = [`Time: ${formatTime(r.time)}`, 'Practice Mode: not a record'];
       } else {
         title = r.record ? 'New Record!' : 'Finished';
         const gap = r.best === null ? 'Your first time on the board'

@@ -28,7 +28,7 @@ sight and falls back down.
 | --- | --- |
 | **Classic** | The nine stages as the original game played them. Choosing it opens its screen, with your two best scores, **Start**, and two switches. **Tricks** off: the original scoring (a landed flip's degrees, paid at once while the time bonus runs, after the finish line too); the same inputs give exactly the same truck and score as the original (a test replays recorded runs to check). Tricks on: tricks scored in chains instead. **2006 Mode**: the original as it looked: 576×448, drawn at 30 frames a second and blown up to fill the window with hard pixel edges, the original camera, no speedometer or altimeter, and a wrecked truck stays in one piece and drives on (tricks are always off). Otherwise Classic has the new view and extras, and a wreck comes apart (with tricks off, the whole truck still drives on unseen for the original's 3 seconds, so a flip it lands scores just as it did). Either way: the original's invisible ceiling along the top of each stage (Stages Two, Four, Six and Nine run close enough under it to hit it on a big jump), and the original scrape, where the chassis bottoming out on a hard landing counts as damage. The camera never shows above the ceiling. Classic and Classic with tricks keep separate best scores; 2006 Mode counts as Classic. |
 | **Endless** | A course generated as you drive that never ends. No damage: it's free play. **End Run** in the pause menu finishes the run and saves your best distance. |
-| **Stages** | Any of the nine stages, or **All Nine** in a row, against the clock (Practice is part of it now). The clock runs from when the truck first lands on each stage to its finish line. Your best run on each track comes back as a see-through **ghost** to race, and the clock's readout shows how far ahead (green) or behind (pink) of it you are at the same point on the track. The nine stages have the original ceiling and scrape, as in Classic. Switches on its screen: **Tricks** (spotted and scored as in Classic with tricks, or not at all; either way times count), **Damage** (off: the time is shown, but isn't a record), **2006 Mode** (as in Classic, with tricks off; times count) and **Ghost**. It also has the three **stunt tracks**, where tricks always score and there's no finish line and no clock; their best trick score is kept instead (with damage on), when the run ends (a wreck, quitting or restarting): **Mega Ramp** (a 450 m accelerator at 45°, a launch ramp good for about 470 km/h and 13 s in the air, then a long run-out ending in a quarter pipe), **Kicker Run** (a bumpy downhill of small kickers that goes on for ever) and **Halfpipe** (a deep bowl with steep walls and a ledge along each top). The screen shows each best time and best trick score. The pause menu can **Restart**; finishing offers **Retry**, **Next** and **Stages**; quitting goes back to the stage list. |
+| **Stages** | Any of the nine stages, or **All Nine** in a row, against the clock (Practice is part of it now). The clock runs from when the truck first lands on each stage to its finish line. Your best run on each track comes back as a see-through **ghost** to race, and the clock's readout shows how far ahead (green) or behind (pink) of it you are at the same point on the track. The nine stages have the original ceiling and scrape, as in Classic. Tricks are always off on the nine stages. Switches on its screen: **Practice Mode** (no damage, and nothing recorded: no best times or scores, nothing on High Scores) and **Ghost**. It also has the three **stunt tracks**, where tricks always score and there's no finish line and no clock; their best trick score is kept instead (outside Practice Mode), when the run ends (a wreck, quitting or restarting): **Mega Ramp** (a 450 m accelerator at 45°, a launch ramp good for about 470 km/h and 13 s in the air, then a long run-out ending in a quarter pipe), **Kicker Run** (a bumpy downhill of small kickers that goes on for ever) and **Halfpipe** (a deep bowl with steep walls and a ledge along each top). The screen shows each best time and best trick score. The pause menu can **Restart**; finishing offers **Retry**, **Next** and **Stages**; quitting goes back to the stage list. |
 | **Stage Editor** | Your own stages. **Open Editor** opens the Stage Editor in a new tab; **Save to Game** there puts the stage on **Load Stage**, which also loads stages from files. Pick one, set **Damage** and **2006 Mode** (both off unless you switch them on; 2006 Mode scores flips the original way) and **Play**. Custom stages have no ceiling. A stage with a finish line can be completed like one of the nine; one without goes on until you quit, like a stunt track. |
 
 Outside 2006 Mode, the driving view fills the window, on a phone held either way up (the
@@ -75,11 +75,12 @@ truck flying high. Dirt flies from a cab scraping along the ground, and from a w
 loose wheels and body.
 
 With damage on, outside 2006 Mode, the truck shows its damage as it builds up: dirt scuffed into
-the paint, scrapes, dents and crumpled corners on the body, struts that bend further, get scratched,
+the paint, scrapes, dents and crumpled corners on the body (on the part of the body that hit the
+ground: land on the roof and the roof gets them, nose in and the front does), struts that bend further, get scratched,
 dirty and chipped and, near a wreck, rattle as it goes along, and tyres and hubs scuffed with dirt
 and the hubs scratched. Past about half damage the
 engine puts out a wisp of smoke now and then, more often nearer a wreck, and a wreck smokes
-thickly. Each time the truck takes damage it flashes red for a moment, and so does the damage bar.
+thickly. Each time the truck takes damage it flashes red for a moment, and so does the damage bar's fill.
 
 On a phone held upright the HUD is drawn bigger, and the stage's name, trick names and milestones
 come up lower down, nearer the truck.
@@ -87,7 +88,7 @@ come up lower down, nearer the truck.
 The game-over box says how far the run got: the stage reached (Classic), the stage
 (Stages), or the distance (Endless).
 
-**Garage**: choose the truck's body, paint, tyres and wheels. Choosing a body puts it in its own
+**Garage**: choose the truck's body, paint, tyres and wheels (the site's icon, in the browser tab and on a home screen, shows the truck you've built). Choosing a body puts it in its own
 colour; Paint then gives it any other body's colour. Only the look changes: every body and tyre
 drives exactly the same (the garage says so). **Reset Truck** goes back to the truck you start with.
 
@@ -95,7 +96,7 @@ Classic, Classic with tricks and Endless each keep their own best (score, score,
 best time and ghost per track (a ghost is about 30 KB a minute of driving), and a best trick score
 per stunt track.
 
-In damage-free runs outside 2006 Mode (Endless, Sandbox, and Stages with damage off), a **Recover** button
+In damage-free runs outside 2006 Mode (Endless, Sandbox, and Stages in Practice Mode), a **Recover** button
 appears at the top of the screen when the truck has been stuck on its roof or side for two seconds
 (never with the truck more than 50 m above the ground).
 It hops the truck up and turns it back onto its wheels, and stays for three seconds after the
@@ -156,7 +157,7 @@ speed, score and other readouts keep clear of a phone's rounded corners and notc
 One Button), **Camera** (its own screen: View Width, the dynamic camera, the dynamic crash cam), **Units** (metric, or imperial: mph, and
 heights in feet, then miles past a mile), and **Show Frame Rate** (frames per second, level with the title's version in the menus
 in the bottom left corner). **Controller Mappings** (on the Options screen, under Controls, when a gamepad is connected) sets which gamepad button does what while driving: tap an action, then press the button (the menus always use A and B). Options for one mode stay on that
-mode's screen (Classic's Tricks and 2006 Mode checkboxes, one or the other; the Stages screen's Tricks, Damage, 2006 Mode and Ghost). The speaker button in the top
+mode's screen (Classic's Tricks and 2006 Mode checkboxes, one or the other; the Stages screen's Practice Mode and Ghost). The speaker button in the top
 right corner of the title screen switches the sound on and off too.
 
 The game's
@@ -259,7 +260,7 @@ plays them.
 | Wheelie / Nose Wheelie | Drive along on the back / front wheel for ¾ s or more | 2 per 1/70 s |
 | Clean | Land a jump on both wheels at once without scraping the cab | half the jump's points |
 
-Tricks score in Classic with tricks on, Endless, Sandbox and Stages (unless switched off there; never in 2006 Mode). Tricks done close together make a chain. The chain pays out about 1½ s after its last trick, worth
+Tricks score in Classic with tricks on, Endless, Sandbox and Stages' stunt tracks (never in 2006 Mode or on Stages' nine timed stages). Tricks done close together make a chain. The chain pays out about 1½ s after its last trick, worth
 its points times the number of tricks in it (up to ×5). While a chain is open, its running total and
 multiplier show under the score. Scraping the cab is a **bail**: the chain pays out at once, without
 the multiplier, and a grey *bail* note appears under the trick names. A chain still open at the finish line is paid out there. Each trick name stays on

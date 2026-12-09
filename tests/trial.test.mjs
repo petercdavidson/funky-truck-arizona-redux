@@ -174,10 +174,10 @@ test('Time Trial without damage shows the time but sets no record; 2006 Mode\'s 
   assert.ok(g.trialResult && g.trialResult.time > 0 && !g.trialResult.record && !g.trialResult.counts);
   assert.equal(store.get('trialBests'), null, 'no best time saved');
   assert.equal(store.get('ghost0'), null, 'no ghost saved');
-  g.toggle('practiceDamage'); g.toggle('trialRetro');
+  g.toggle('practiceDamage');
   g.startTrial(0);
   assert.equal(g.timeCounts, true);
-  assert.equal(g.rules.tricks, false, '2006 Mode: no tricks, whatever the switch says');
+  assert.equal(g.rules.retro, false, 'Stages is never in 2006 Mode');
 });
 
 test('Time Trial\'s nine stages keep the original ceiling and scrape; its stunt tracks don\'t', () => {
@@ -192,12 +192,12 @@ test('Time Trial\'s nine stages keep the original ceiling and scrape; its stunt 
   assert.equal(g.rules.scrapeAll, false);
 });
 
-test('Time Trial tricks can be switched off; with them on, tricks score on a timed stage', async () => {
+test('Stages: tricks are always off on the nine timed stages and always on on the stunt tracks', async () => {
   const { turnOver } = await import('./helpers.mjs');
+  const { TRIAL_STUNTS } = await import('../src/trial.js');
   for (const on of [true, false]) {
-    const g = new Game(data, { store: memoryStore() });
-    if (!on) g.toggle('trialTricks');
-    g.startTrial(0);
+    const g = new Game({ ...data, stunts: [data.levels[0]] }, { store: memoryStore() });
+    g.startTrial(on ? TRIAL_STUNTS : 0);
     assert.equal(g.rules.tricks, on);
     for (let i = 0; i < 150; i++) g.step();
     // a big drop with a flip
@@ -243,4 +243,17 @@ test('Time Trial\'s stunt tracks: no clock, and the best trick score is kept whe
   g.score = 50000;
   g.showMenu('trialSelect');
   assert.equal(store.get('stuntBests')[TRIAL_STUNTS + 1], undefined);
+});
+
+test('Stages\' Practice Mode: no damage, and nothing recorded (no time, no stats)', () => {
+  const store = memoryStore();
+  const g = new Game(data, { store });
+  g.toggle('practiceDamage');
+  g.startTrial(0);
+  assert.equal(g.rules.damage, false);
+  assert.notEqual(g.stats, g.realStats, 'a Practice Mode run counts into throwaway stats');
+  g.toggle('practiceDamage');
+  g.startTrial(0);
+  assert.equal(g.rules.damage, true);
+  assert.equal(g.stats, g.realStats);
 });

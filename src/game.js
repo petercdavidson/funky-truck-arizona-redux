@@ -630,6 +630,16 @@ export function emptyKeys() {
  *   retro      2006 Mode: the original's look (576x448, 30 fps, letterboxed), its camera, no
  *              speedometer or altimeter, no ragdoll wreck (the truck keeps driving, whole), no wreck on purpose
  */
+/**
+ * Where the truck's body has hit the ground, for its damage marks (render-damage.js `hitFrame`):
+ * `game.hits[d]` is the damage taken on the side of the body facing direction d of HIT_DIRS
+ * (d / HIT_DIRS of a turn clockwise from the body's front, in the body's own frame). Kept for the
+ * drawing only: nothing in the game reads it.
+ */
+export const HIT_DIRS = 32;
+/** How much a step of the wrecked body scraping the ground adds to `hits` (marks only, no damage). */
+const WRECK_HIT = 2;
+
 export const RULES = {
   endless: { damage: false },
   sandbox: { damage: false },
@@ -781,6 +791,7 @@ export class Game {
       onBank: (points, n, bailed) => countChain(this.stats, points, n, bailed),
     });
     this.damage = 0;                  // X5B4 (0..1000)
+    this.hits = new Array(HIT_DIRS).fill(0);   // where the damage was taken (HIT_DIRS)
     this.height = 0;                  // m: how high the truck is (see updateAltitude): the sky, steering and engine go by it
     this.endTimer = 0;                // L5B72
     this.tickerTimer = 0;             // e8472
@@ -818,8 +829,7 @@ export class Game {
     this.customRetro = flag('customRetro', false);   // custom stages in 2006 Mode
     this.classicTricks = flag('classicTricks', true);  // Classic: tricks on (2006 Mode always has them off)
     this.classicRetro = flag('classicRetro', false);   // Classic: 2006 Mode
-    this.trialRetro = flag('trialRetro', false);     // Time Trial: 2006 Mode
-    this.trialTricks = flag('trialTricks', true);   // Time Trial: tricks spotted and scored
+    this.trialRetro = false;     // startPractice (tests and ?test=play only): 2006 Mode
     this.dynamicCamera = flag('dynamicCamera', true);
     this.crashCam = flag('crashCam', true);
     const vw = this.store.get('viewWidth');
@@ -949,9 +959,9 @@ export class Game {
     this.saveLook();
   }
 
-  /** Flip an on/off option and save it: 'soundOn', 'oneButton', 'classicTricks', 'classicRetro', 'practiceDamage', 'trialRetro', 'dynamicCamera', 'crashCam', 'ghostOn', 'showFps', ... */
+  /** Flip an on/off option and save it: 'soundOn', 'oneButton', 'classicTricks', 'classicRetro', 'practiceDamage', 'dynamicCamera', 'crashCam', 'ghostOn', 'showFps', ... */
   toggle(option) {
-    const key = { soundOn: 'sound', oneButton: 'oneButton', classicTricks: 'classicTricks', classicRetro: 'classicRetro', practiceDamage: 'practiceDamage', trialRetro: 'trialRetro', trialTricks: 'trialTricks', customDamage: 'customDamage', customRetro: 'customRetro', dynamicCamera: 'dynamicCamera', crashCam: 'crashCam', ghostOn: 'ghost', showFps: 'showFps', imperial: 'imperial' }[option];
+    const key = { soundOn: 'sound', oneButton: 'oneButton', classicTricks: 'classicTricks', classicRetro: 'classicRetro', practiceDamage: 'practiceDamage', customDamage: 'customDamage', customRetro: 'customRetro', dynamicCamera: 'dynamicCamera', crashCam: 'crashCam', ghostOn: 'ghost', showFps: 'showFps', imperial: 'imperial' }[option];
     if (!key) return;
     this[option] = !this[option];
     this.store.set(key, this[option]);
@@ -1021,8 +1031,7 @@ export class Game {
    * The rules for one of Time Trial's tracks (`stage`: one of the nine, rather than a stunt
    * track): the nine stages keep the original ceiling and scrape, as Classic has them.
    */
-  trackRules(stage, tricks) {
-    const retro = this.trialRetro;
+  trackRules(stage, tricks, retro = this.trialRetro) {
     return { damage: this.practiceDamage, ceiling: stage, scrapeAll: stage, retro, tricks: tricks && !retro };
   }
 
@@ -1189,17 +1198,17 @@ export class Game {
   closeTweaks() { if (this.screen === 'sandboxTweaks') { this.screen = 'paused'; this.pauseStage = 99; this.sandboxPick = null; this.sandboxInfo = null; } }
 
   /**
-   * Time Trial (with Practice in it): a stage (0-8), all nine in a row (TRIAL_ALL), against the
-   * clock, or a stunt track (TRIAL_STUNTS + i), for tricks. The switches on its screen choose the
-   * rules: Tricks (spotted and scored, or not), Damage and 2006 Mode (which has tricks off). The
-   * nine stages have the original ceiling and scrape. The clock runs from when the truck first
-   * lands on each stage to its finish line; a time only goes on the board with damage on
-   * (`timeCounts`). A stunt track has no finish and no clock: its best trick score is kept
-   * instead (with damage on), when the run ends.
+   * Time Trial (players see it as Stages): a stage (0-8), all nine in a row (TRIAL_ALL), against
+   * the clock, with tricks off, or a stunt track (TRIAL_STUNTS + i), for tricks, always on. Never
+   * in 2006 Mode. Its Practice Mode switch (`practiceDamage` false) is no damage, and nothing
+   * recorded: no best time (`timeCounts`), best trick score (`stuntCounts`) or High Scores stats.
+   * The nine stages have the original ceiling and scrape. The clock runs from when the truck first
+   * lands on each stage to its finish line. A stunt track has no finish and no clock: its best
+   * trick score is kept instead, when the run ends.
    */
   startTrial(track) {
     this.mode = 'trial';
-    this.rules = this.trackRules(track < TRIAL_STUNTS, this.trialTricks);
+    this.rules = this.trackRules(track < TRIAL_STUNTS, track >= TRIAL_STUNTS, false);
     this.track = track;
     this.clock = 0; this.runStep = 0; this.split = null; this.trialResult = null;
     this.poses = []; this.marks = {};
@@ -1267,10 +1276,11 @@ export class Game {
     this.stuntSaved = false; this.stuntResult = null;
     this.battle = null; this.critters = null; this.extras = null;
     // Nothing done in Sandbox counts towards the High Scores screen.
-    this.stats = this.mode === 'sandbox' ? emptyStats() : this.realStats;
+    // (nor does a Stages run in Practice Mode)
+    this.stats = this.mode === 'sandbox' || (this.mode === 'trial' && !this.rules.damage) ? emptyStats() : this.realStats;
     if (this.mode === 'campaign' || (this.mode === 'trial' && this.track === TRIAL_ALL)) { this.lastLevel = this.data.levels.length - 1; this.level = 0; }
     else { this.level = firstLevel; this.lastLevel = firstLevel; }
-    this.score = 0; this.bonus = 0; this.damage = 0;
+    this.score = 0; this.bonus = 0; this.damage = 0; this.hits = new Array(HIT_DIRS).fill(0);
     this.wrecked = false; this.finished = false;
     this.stats.runs++;
     this.startStage();
@@ -1928,7 +1938,10 @@ export class Game {
     // bails a chain.)
     const scraped = touching && this.endTimer === 0;
     const bailed = cab && !under && this.endTimer === 0;
-    if (scraped && this.rules.damage) this.damage = Math.min(1000, this.damage + 6);
+    if (scraped && this.rules.damage) {
+      this.damage = Math.min(1000, this.damage + 6);
+      if (!hidden && t.probeHit) this.addHit(t.probeHit, Math.atan2(t.T[9] - t.T[7], t.T[8] - t.T[6]), 6);
+    }
     const flip = t.trackFlip();
     if (this.rules.flipBonus) {
       // The original flip bonus: a landed flip's degrees, paid at once while the time bonus runs.
@@ -2188,6 +2201,16 @@ export class Game {
    */
   get hiddenTruck() { return this.rules.flipBonus && !this.selfWrecked && !!this.wreck; }
 
+  /**
+   * Note `amount` of damage on the body where it touched ground `h` (its normal pointing out of the
+   * ground), the body turned `ang` radians: the side of the body facing into the ground (`hits`).
+   */
+  addHit(h, ang, amount) {
+    const a = Math.atan2(-h.ny, -h.nx) - ang, turn = 2 * PI;
+    const d = Math.round((((a % turn) + turn) % turn) / turn * HIT_DIRS) % HIT_DIRS;
+    this.hits[d] += amount;
+  }
+
   /** The wrecked truck's pieces, and (wrecked on purpose, with damage on) the damage to its cab. */
   stepWreck() {
     this.wreck.step();
@@ -2201,6 +2224,7 @@ export class Game {
     if (W.bodyHit) {
       const { i, h } = W.bodyHit, B = this.thinWorld.offset;
       this.scrapeDirt(h.x - h.nx * B, h.y - h.ny * B, h.nx, h.ny, T[i * 2] - P[i * 2], T[i * 2 + 1] - P[i * 2 + 1]);
+      if (this.rules.damage) this.addHit(h, Wreck.bodyPose(T, W.body, W.shape).ang, WRECK_HIT);
     }
     if (this.selfWrecked && this.rules.damage && this.endTimer === 0 && this.wreck.bodyTouching) {
       this.damage = Math.min(1000, this.damage + SELF_WRECK_DAMAGE);
