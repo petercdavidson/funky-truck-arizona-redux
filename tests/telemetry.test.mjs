@@ -32,6 +32,9 @@ test('Share Play Stats is on by default, and its switch is saved', () => {
   assert.equal(g.shareStats, false);
   assert.equal(store.get('shareStats'), false);
   assert.equal(new Game(data, { store }).shareStats, false, 'read back');
+  const old = memoryStore();
+  old.set('shareRuns', false); // (switched off in 1.27.3, when it was Share Run Times)
+  assert.equal(new Game(data, { store: old }).shareStats, false, 'the old setting is kept');
 });
 
 test('a finished Stages run is reported once, with its time', () => {

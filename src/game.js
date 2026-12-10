@@ -827,7 +827,8 @@ export class Game {
     this.ghostOn = flag('ghost', true);
     this.showFps = flag('showFps', false);
     this.imperial = flag('imperial', false);
-    this.shareStats = flag('shareStats', true);   // Options: send anonymous Stages run times (telemetry.js, in main.js)
+    // Options: send anonymous play stats (telemetry.js, in main.js). 1.27.3 saved it as 'shareRuns'.
+    this.shareStats = flag('shareStats', flag('shareRuns', true));
     // Stages: called once when a run on a stage or All Nine ends (finished, wrecked or quit). See reportTrial.
     this.onRunEnd = null;
     this.padMap = validPadMap(this.store.get('padMap'));   // the gamepad's buttons (pad.js)
