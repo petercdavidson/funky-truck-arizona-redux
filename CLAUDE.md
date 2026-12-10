@@ -1,6 +1,8 @@
 # Funky Truck Arizona Redux (web)
 
-Browser monster-truck game hosted on GitHub Pages: https://petercdavidson.github.io/funky-truck-arizona-redux/
+Browser monster-truck game hosted on Cloudflare (Workers static assets): https://funkytruck.petercdavidson.com
+(`wrangler.jsonc`, deployed by `.github/workflows/deploy.yml` on every push to `main`). The old GitHub
+Pages address only forwards there (`old-site/`, published by hand with `.github/workflows/old-site.yml`).
 Repo: petercdavidson/funky-truck-arizona-redux (public). Plain ES modules + 2D canvas. No build step, no
 npm dependencies. Keep it that way unless there's a strong reason to change.
 
@@ -93,9 +95,18 @@ npm dependencies. Keep it that way unless there's a strong reason to change.
 - `src/pad.js` (no DOM): the gamepad's buttons for each driving action (`game.padMap`, saved as
   `funkytruck.padMap`), set on the Controller screen (`padMap`, from Options); `pollGamepads` in
   main.js reads them. Menus always use the stick / d-pad, A and B.
-- `src/version.js`: the version on the title screen (the Pages deploy stamps in the commit).
+- `src/version.js`: the version on the title screen (the deploy stamps in the commit).
 - The site's icon is drawn from the truck's look (`Renderer.truckIcon`, `updateIcon` in main.js);
   `assets/favicon-32.png` and `icon-256.png` are only what shows before the game loads.
+- `src/telemetry.js` (no DOM): sends anonymous Stages run results (`Game.onRunEnd`, called once per
+  run by `Game.reportTrial`: finish with its time, wreck, or quit once the clock has started; stages
+  and All Nine, not stunt tracks) to `/api/run`, with a random player id (`funkytruck.playerId`) and
+  a saved queue for runs not yet sent (`funkytruck.runQueue`). On by default, off with Options →
+  Share Play Stats (`game.shareStats`, not in the pause menu); main.js sends only from the live host
+  and never with a `?test=` parameter. `server/worker.js` (the site's only server code, for `/api/*`)
+  checks each run (`checkRun`: keep it in step with `runPayload`) and stores it in D1
+  (`funky-truck-runs`, `runs` table made on first use; no IP kept; a per-IP rate limit). Medal times:
+  `tools/medal-times.sql`. Tests: `tests/telemetry.test.mjs` (no network).
 - `assets/stunts.json`: the stunt tracks (after the nine stages; in Time Trial as tracks TRIAL_STUNTS on), built by
   `node tools/make-stunts.mjs` from the stages' own column shapes and joins, stored a column at a
   time (`unpackLevel` in `game.js`). Edit the designs in that script and rerun it; don't hand-edit
@@ -108,7 +119,7 @@ npm dependencies. Keep it that way unless there's a strong reason to change.
   `funkytruck.editorLevel` for its Play button, `index.html?test=custom`; `funkytruck.stages` for
   Save to Game) and reads tiles and levels through `src/assets.js`. Levels are JSON:
   { name, width, height, start, tiles, finish? }, plus `path` (the Path tool's curve points) when
-  there is one; the game ignores it. The Pages deploy copies `editor/` (`.github/workflows/pages.yml`).
+  there is one; the game ignores it. The deploy copies `editor/` (`.github/workflows/deploy.yml`).
 - `src/tile-forms.js` (no DOM): tiles turned and flipped, for the editor's walls, ceilings and
   overhangs: id `base + 256 * form` (form 0 is the sheet tile, so the stages' ids are unchanged),
   their collision lines (`formCollision`, `formTable`) and the mirror pairs. No new art: a turned

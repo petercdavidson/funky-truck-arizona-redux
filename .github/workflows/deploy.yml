@@ -1,0 +1,48 @@
+# Tests the game and publishes it to Cloudflare (https://funkytruck.petercdavidson.com) on every
+# push to main. Pull requests run the tests only.
+# One-time setup: the repository secret CLOUDFLARE_API_TOKEN (a Cloudflare API token made from the
+# "Edit Cloudflare Workers" template, for this account and the petercdavidson.com zone). The
+# account ID is in wrangler.jsonc.
+name: Deploy to Cloudflare
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    # (macOS on ARM, as the Classic parity fixtures were recorded on: Linux x86 differs from it in
+    # the sixth decimal place of the truck's position after a few hundred steps)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: node --test
+
+  deploy:
+    needs: test
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Collect the site files (leave out tests and tools)
+        run: |
+          mkdir _site
+          cp -R index.html 404.html sounds.html style.css manifest.webmanifest src assets editor _site/
+      - name: Stamp the build with its commit (shown after the version on the title screen)
+        run: sed -i "s/^export const BUILD = 'dev';/export const BUILD = '${GITHUB_SHA::7}';/" _site/src/version.js && grep BUILD _site/src/version.js
+      - uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          command: deploy

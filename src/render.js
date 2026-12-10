@@ -98,6 +98,8 @@ const OPTIONS = [
   ['Camera', 'cameraOptions', () => 'How much you see, and how the camera pulls back', notRetro, () => 'Set ›'],
   ['Units', 'imperial', (g) => (g.imperial ? 'Speeds in mph, heights in feet and miles' : 'Speeds in km/h, heights in metres and kilometres'), notRetro, (g) => (g.imperial ? 'Imperial' : 'Metric')],
   ['Show Frame Rate', 'showFps', () => 'Frames per second, in the bottom left corner', null, (g) => onOff(g.showFps)],
+  // (on the Options screen only: not one to change in the pause menu)
+  ['Share Play Stats', 'shareStats', () => 'Share anonymous play stats with the developer', () => false, (g) => onOff(g.shareStats)],
 ];
 /** The Camera screen (from Options, and the pause menu's Options), laid out as Options is. */
 const CAMERA_OPTIONS = [
