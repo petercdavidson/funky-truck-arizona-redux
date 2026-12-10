@@ -2,7 +2,7 @@
 
 A bouncy monster-truck game for the browser: drive across nine stages of desert hills without
 wrecking your truck. It works with a keyboard, a touchscreen or a gamepad, and runs as a static
-site on GitHub Pages.
+site on Cloudflare. Play it at https://funkytruck.petercdavidson.com.
 
 ## Menus
 
@@ -266,14 +266,20 @@ the multiplier, and a grey *bail* note appears under the trick names. A chain st
 screen long enough to read; one that comes too soon waits its turn. The trick tracker
 (`src/tricks.js`) only watches the truck; the physics is unchanged.
 
-## Publish on GitHub Pages
+## Publish on Cloudflare
 
-1. Make this folder the root of a GitHub repository and push it to the `main` branch.
-2. In the repository, open **Settings → Pages** and set **Source** to **GitHub Actions**.
+The game is served by Cloudflare as a Worker with static assets (`wrangler.jsonc`) at
+https://funkytruck.petercdavidson.com. Every push to `main` runs the tests and, if they pass,
+publishes the site (`.github/workflows/deploy.yml`). Only the game files (and `sounds.html`) are
+published, not `tests/` or `tools/`. Pull requests run the tests only.
 
-After that, every push to `main` runs the tests and, if they pass, publishes the site
-(`.github/workflows/pages.yml`). Only the game files (and `sounds.html`) are published, not
-`tests/` or `tools/`.
+One-time setup: a Cloudflare API token made from the **Edit Cloudflare Workers** template (for this
+account and the petercdavidson.com zone), saved in the repository as the secret
+`CLOUDFLARE_API_TOKEN`. The first deploy also attaches the custom domain.
+
+The game used to be on GitHub Pages. `old-site/` holds pages that forward the old address
+(and any path under it) to the new one; publish them with **Actions → Forward the old address →
+Run workflow** (`.github/workflows/old-site.yml`).
 
 ## Tests
 

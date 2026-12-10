@@ -1,6 +1,8 @@
 # Funky Truck Arizona Redux (web)
 
-Browser monster-truck game hosted on GitHub Pages: https://petercdavidson.github.io/funky-truck-arizona-redux/
+Browser monster-truck game hosted on Cloudflare (Workers static assets): https://funkytruck.petercdavidson.com
+(`wrangler.jsonc`, deployed by `.github/workflows/deploy.yml` on every push to `main`). The old GitHub
+Pages address only forwards there (`old-site/`, published by hand with `.github/workflows/old-site.yml`).
 Repo: petercdavidson/funky-truck-arizona-redux (public). Plain ES modules + 2D canvas. No build step, no
 npm dependencies. Keep it that way unless there's a strong reason to change.
 
@@ -91,7 +93,7 @@ npm dependencies. Keep it that way unless there's a strong reason to change.
 - `src/pad.js` (no DOM): the gamepad's buttons for each driving action (`game.padMap`, saved as
   `funkytruck.padMap`), set on the Controller screen (`padMap`, from Options); `pollGamepads` in
   main.js reads them. Menus always use the stick / d-pad, A and B.
-- `src/version.js`: the version on the title screen (the Pages deploy stamps in the commit).
+- `src/version.js`: the version on the title screen (the deploy stamps in the commit).
 - `assets/stunts.json`: the stunt tracks (after the nine stages; in Time Trial as tracks TRIAL_STUNTS on), built by
   `node tools/make-stunts.mjs` from the stages' own column shapes and joins, stored a column at a
   time (`unpackLevel` in `game.js`). Edit the designs in that script and rerun it; don't hand-edit
@@ -104,7 +106,7 @@ npm dependencies. Keep it that way unless there's a strong reason to change.
   `funkytruck.editorLevel` for its Play button, `index.html?test=custom`; `funkytruck.stages` for
   Save to Game) and reads tiles and levels through `src/assets.js`. Levels are JSON:
   { name, width, height, start, tiles, finish? }, plus `path` (the Path tool's curve points) when
-  there is one; the game ignores it. The Pages deploy copies `editor/` (`.github/workflows/pages.yml`).
+  there is one; the game ignores it. The deploy copies `editor/` (`.github/workflows/deploy.yml`).
 - `src/tile-forms.js` (no DOM): tiles turned and flipped, for the editor's walls, ceilings and
   overhangs: id `base + 256 * form` (form 0 is the sheet tile, so the stages' ids are unchanged),
   their collision lines (`formCollision`, `formTable`) and the mirror pairs. No new art: a turned

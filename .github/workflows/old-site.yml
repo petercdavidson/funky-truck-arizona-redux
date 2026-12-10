@@ -1,0 +1,38 @@
+# The game used to be at https://petercdavidson.github.io/funky-truck-arizona-redux/. This
+# publishes old-site/ there in its place: pages that send every old address (bookmarks,
+# home-screen installs, deep links like /editor/) on to https://funkytruck.petercdavidson.com.
+# Run it by hand (Actions > Forward the old address > Run workflow), once the new address works.
+# Pages keeps the last thing published, so it only needs running again if old-site/ changes.
+name: Forward the old address
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: old-site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

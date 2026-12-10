@@ -1,0 +1,18 @@
+// Cloudflare deployment: the game is a static site served from Workers static assets, at
+// https://funkytruck.petercdavidson.com. There is no server code yet. The deploy workflow
+// (.github/workflows/deploy.yml) builds _site (the game files only) and runs `wrangler deploy`.
+{
+  "$schema": "https://unpkg.com/wrangler/config-schema.json",
+  "name": "funky-truck",
+  "account_id": "8cb23c3835b2ac0a32b57c12f6cd9c5b",
+  "compatibility_date": "2026-12-10",
+  "assets": {
+    // Built by the workflow: index.html, sounds.html, style.css, the manifest, src/, assets/, editor/.
+    "directory": "./_site",
+    "not_found_handling": "404-page"
+  },
+  "routes": [{ "pattern": "funkytruck.petercdavidson.com", "custom_domain": true }],
+  // The workers.dev address stays on as a fallback while the custom domain settles.
+  "workers_dev": true,
+  "observability": { "enabled": false }
+}
