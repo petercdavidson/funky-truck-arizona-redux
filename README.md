@@ -155,7 +155,7 @@ speed, score and other readouts keep clear of a phone's rounded corners and notc
 **Options** (on the title screen) lists each option with what it does, and a button beside it that changes it: sound, the controls (Standard / Pedals or
 One Button), **Camera** (its own screen: View Width, the dynamic camera, the dynamic crash cam), **Units** (metric, or imperial: mph, and
 heights in feet, then miles past a mile), and **Show Frame Rate** (frames per second, level with the title's version in the menus
-in the bottom left corner), and **Share Run Times** (on unless you switch it off: see below). **Controller Mappings** (on the Options screen, under Controls, when a gamepad is connected) sets which gamepad button does what while driving: tap an action, then press the button (the menus always use A and B). Options for one mode stay on that
+in the bottom left corner), and **Share Play Stats** (on unless you switch it off: see below). **Controller Mappings** (on the Options screen, under Controls, when a gamepad is connected) sets which gamepad button does what while driving: tap an action, then press the button (the menus always use A and B). Options for one mode stay on that
 mode's screen (Classic's Tricks and 2006 Mode checkboxes, one or the other; the Stages screen's Tricks, Damage, 2006 Mode and Ghost). The speaker button in the top
 right corner of the title screen switches the sound on and off too.
 
@@ -266,13 +266,14 @@ the multiplier, and a grey *bail* note appears under the trick names. A chain st
 screen long enough to read; one that comes too soon waits its turn. The trick tracker
 (`src/tricks.js`) only watches the truck; the physics is unchanged.
 
-## Shared run times
+## Shared play stats
 
-To set fair medal times for each stage, the game sends the result of each Stages run on a stage or
-All Nine (finished with its time, wrecked, or left part-way) to its own server, `/api/run`. Nothing
+The game sends anonymous play stats to its own server. For now that's the result of each Stages run
+on a stage or All Nine (finished with its time, wrecked, or left part-way), sent to `/api/run` and
+used to set fair medal times for each stage. Nothing
 personal goes with it: a random id made on your device (so each player counts once), the game's
 version, the track, the result, the time, and the run's switches (damage, tricks, 2006 Mode, ghost).
-No IP address or anything else about you is kept. Switch it off in **Options → Share Run Times**;
+No IP address or anything else about you is kept. Switch it off in **Options → Share Play Stats**;
 runs not yet sent are then forgotten. Only the real site sends anything (not a local copy).
 
 The client side is `src/telemetry.js`; the server is `server/worker.js`, which stores runs in the

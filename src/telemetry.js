@@ -2,7 +2,7 @@
 // in server/worker.js), to set medal times from how real players do. No DOM access: main.js gives
 // it the store and a `send` function. Nothing personal is sent: a random player id made on this
 // device (so one keen player's hundred runs count as one player), the game's version, and how the
-// run went. Off with Options > Share Run Times (`game.shareRuns`); the server keeps no IP addresses.
+// run went. Off with Options > Share Play Stats (`game.shareStats`); the server keeps no IP addresses.
 //
 // Runs wait in a small saved queue (`funkytruck.runQueue`) until they're sent, so a run finished
 // offline goes the next time the game is open. Failures never reach the game.

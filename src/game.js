@@ -827,7 +827,8 @@ export class Game {
     this.ghostOn = flag('ghost', true);
     this.showFps = flag('showFps', false);
     this.imperial = flag('imperial', false);
-    this.shareRuns = flag('shareRuns', true);   // Options: send anonymous Stages run times (telemetry.js, in main.js)
+    // Options: send anonymous play stats (telemetry.js, in main.js). 1.27.3 saved it as 'shareRuns'.
+    this.shareStats = flag('shareStats', flag('shareRuns', true));
     // Stages: called once when a run on a stage or All Nine ends (finished, wrecked or quit). See reportTrial.
     this.onRunEnd = null;
     this.padMap = validPadMap(this.store.get('padMap'));   // the gamepad's buttons (pad.js)
@@ -954,7 +955,7 @@ export class Game {
 
   /** Flip an on/off option and save it: 'soundOn', 'oneButton', 'classicTricks', 'classicRetro', 'practiceDamage', 'trialRetro', 'dynamicCamera', 'crashCam', 'ghostOn', 'showFps', ... */
   toggle(option) {
-    const key = { soundOn: 'sound', oneButton: 'oneButton', classicTricks: 'classicTricks', classicRetro: 'classicRetro', practiceDamage: 'practiceDamage', trialRetro: 'trialRetro', trialTricks: 'trialTricks', customDamage: 'customDamage', customRetro: 'customRetro', dynamicCamera: 'dynamicCamera', crashCam: 'crashCam', ghostOn: 'ghost', showFps: 'showFps', imperial: 'imperial', shareRuns: 'shareRuns' }[option];
+    const key = { soundOn: 'sound', oneButton: 'oneButton', classicTricks: 'classicTricks', classicRetro: 'classicRetro', practiceDamage: 'practiceDamage', trialRetro: 'trialRetro', trialTricks: 'trialTricks', customDamage: 'customDamage', customRetro: 'customRetro', dynamicCamera: 'dynamicCamera', crashCam: 'crashCam', ghostOn: 'ghost', showFps: 'showFps', imperial: 'imperial', shareStats: 'shareStats' }[option];
     if (!key) return;
     this[option] = !this[option];
     this.store.set(key, this[option]);

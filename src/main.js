@@ -31,13 +31,13 @@ const touchUI = document.getElementById('touch');
 let game, renderer;
 
 // Anonymous Stages run results (telemetry.js), sent to the game's own server: only from the real
-// site (not a local server or a preview), with Share Run Times on, and never with a test parameter.
+// site (not a local server or a preview), with Share Play Stats on, and never with a test parameter.
 const LIVE_HOST = 'funkytruck.petercdavidson.com';
 const telemetry = new Telemetry({
   store,
   version: VERSION,
   uuid: () => crypto.randomUUID(),
-  enabled: () => !!game?.shareRuns && location.hostname === LIVE_HOST && !new URLSearchParams(location.search).has('test'),
+  enabled: () => !!game?.shareStats && location.hostname === LIVE_HOST && !new URLSearchParams(location.search).has('test'),
   send: (p) => fetch('/api/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(p), keepalive: true })
     // (turned away as bad data: don't send it again; anything else: try again later)
     .then((r) => (r.ok ? 'sent' : r.status >= 400 && r.status < 500 && r.status !== 429 ? 'rejected' : 'failed'), () => 'failed'),
@@ -263,7 +263,7 @@ function doAction(a) {
   }
   sound.play('click');
   if (['oneButton', 'classicTricks', 'classicRetro', 'practiceDamage', 'trialRetro', 'trialTricks', 'customDamage', 'customRetro', 'dynamicCamera', 'crashCam', 'ghostOn', 'showFps', 'imperial'].includes(a)) { game.toggle(a); return; }
-  if (a === 'shareRuns') { game.toggle(a); if (game.shareRuns) telemetry.flush(); else telemetry.clear(); return; }
+  if (a === 'shareStats') { game.toggle(a); if (game.shareStats) telemetry.flush(); else telemetry.clear(); return; }
   if (a === 'play') game.showMenu('modes');
   else if (a === 'back') game.showMenu('title');
   else if (a === 'stats') game.showMenu('stats');
