@@ -94,6 +94,15 @@ npm dependencies. Keep it that way unless there's a strong reason to change.
   `funkytruck.padMap`), set on the Controller screen (`padMap`, from Options); `pollGamepads` in
   main.js reads them. Menus always use the stick / d-pad, A and B.
 - `src/version.js`: the version on the title screen (the deploy stamps in the commit).
+- `src/telemetry.js` (no DOM): sends anonymous Stages run results (`Game.onRunEnd`, called once per
+  run by `Game.reportTrial`: finish with its time, wreck, or quit once the clock has started; stages
+  and All Nine, not stunt tracks) to `/api/run`, with a random player id (`funkytruck.playerId`) and
+  a saved queue for runs not yet sent (`funkytruck.runQueue`). On by default, off with Options →
+  Share Run Times (`game.shareRuns`, not in the pause menu); main.js sends only from the live host
+  and never with a `?test=` parameter. `server/worker.js` (the site's only server code, for `/api/*`)
+  checks each run (`checkRun`: keep it in step with `runPayload`) and stores it in D1
+  (`funky-truck-runs`, `runs` table made on first use; no IP kept; a per-IP rate limit). Medal times:
+  `tools/medal-times.sql`. Tests: `tests/telemetry.test.mjs` (no network).
 - `assets/stunts.json`: the stunt tracks (after the nine stages; in Time Trial as tracks TRIAL_STUNTS on), built by
   `node tools/make-stunts.mjs` from the stages' own column shapes and joins, stored a column at a
   time (`unpackLevel` in `game.js`). Edit the designs in that script and rerun it; don't hand-edit

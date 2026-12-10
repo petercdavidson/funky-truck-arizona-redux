@@ -8,6 +8,8 @@ import { Sound } from './audio.js';
 import { SoundWatcher } from './sound-events.js';
 import { lerpBattle } from './battle.js';
 import { validStage } from './stages.js';
+import { Telemetry } from './telemetry.js';
+import { VERSION } from './version.js';
 
 const DT = 1000 / STEP_HZ;
 
@@ -27,6 +29,19 @@ const loadingBar = document.getElementById('loading-bar');
 const touchUI = document.getElementById('touch');
 
 let game, renderer;
+
+// Anonymous Stages run results (telemetry.js), sent to the game's own server: only from the real
+// site (not a local server or a preview), with Share Run Times on, and never with a test parameter.
+const LIVE_HOST = 'funkytruck.petercdavidson.com';
+const telemetry = new Telemetry({
+  store,
+  version: VERSION,
+  uuid: () => crypto.randomUUID(),
+  enabled: () => !!game?.shareRuns && location.hostname === LIVE_HOST && !new URLSearchParams(location.search).has('test'),
+  send: (p) => fetch('/api/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(p), keepalive: true })
+    // (turned away as bad data: don't send it again; anything else: try again later)
+    .then((r) => (r.ok ? 'sent' : r.status >= 400 && r.status < 500 && r.status !== 429 ? 'rejected' : 'failed'), () => 'failed'),
+});
 const sound = new Sound();
 const watcher = new SoundWatcher();
 let engineState = { on: false };
@@ -248,6 +263,7 @@ function doAction(a) {
   }
   sound.play('click');
   if (['oneButton', 'classicTricks', 'classicRetro', 'practiceDamage', 'trialRetro', 'trialTricks', 'customDamage', 'customRetro', 'dynamicCamera', 'crashCam', 'ghostOn', 'showFps', 'imperial'].includes(a)) { game.toggle(a); return; }
+  if (a === 'shareRuns') { game.toggle(a); if (game.shareRuns) telemetry.flush(); else telemetry.clear(); return; }
   if (a === 'play') game.showMenu('modes');
   else if (a === 'back') game.showMenu('title');
   else if (a === 'stats') game.showMenu('stats');
@@ -891,6 +907,8 @@ async function boot() {
   try {
     const assets = await loadAssets('assets/', (p) => { loadingBar.style.width = `${Math.round(p * 100)}%`; });
     game = new Game(assets.levels, { store });
+    game.onRunEnd = (run) => { telemetry.report(run)?.catch(() => {}); };
+    telemetry.flush().catch(() => {});   // anything left from last time
     sound.setEnabled(game.soundOn);
     renderer = new Renderer(canvas, assets);
     window.__funkyTruck = { game, renderer }; // handy for debugging in the console

@@ -2,5 +2,5 @@
 // you have. Bump VERSION (and "version" in package.json; a test checks they match) whenever a
 // change is pushed. The Cloudflare deploy replaces BUILD with the commit it was built from.
 
-export const VERSION = '1.27.2';
+export const VERSION = '1.27.3';
 export const BUILD = 'dev';
