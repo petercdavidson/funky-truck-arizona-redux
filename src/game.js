@@ -827,6 +827,9 @@ export class Game {
     this.ghostOn = flag('ghost', true);
     this.showFps = flag('showFps', false);
     this.imperial = flag('imperial', false);
+    this.shareRuns = flag('shareRuns', true);   // Options: send anonymous Stages run times (telemetry.js, in main.js)
+    // Stages: called once when a run on a stage or All Nine ends (finished, wrecked or quit). See reportTrial.
+    this.onRunEnd = null;
     this.padMap = validPadMap(this.store.get('padMap'));   // the gamepad's buttons (pad.js)
     this.padListen = null;            // the Controller screen: the action waiting for a button press   // speeds in mph, heights in ft and mi (units.js)
     // Time Trial: the best time on each track (see trial.js), and the run under way.
@@ -951,7 +954,7 @@ export class Game {
 
   /** Flip an on/off option and save it: 'soundOn', 'oneButton', 'classicTricks', 'classicRetro', 'practiceDamage', 'trialRetro', 'dynamicCamera', 'crashCam', 'ghostOn', 'showFps', ... */
   toggle(option) {
-    const key = { soundOn: 'sound', oneButton: 'oneButton', classicTricks: 'classicTricks', classicRetro: 'classicRetro', practiceDamage: 'practiceDamage', trialRetro: 'trialRetro', trialTricks: 'trialTricks', customDamage: 'customDamage', customRetro: 'customRetro', dynamicCamera: 'dynamicCamera', crashCam: 'crashCam', ghostOn: 'ghost', showFps: 'showFps', imperial: 'imperial' }[option];
+    const key = { soundOn: 'sound', oneButton: 'oneButton', classicTricks: 'classicTricks', classicRetro: 'classicRetro', practiceDamage: 'practiceDamage', trialRetro: 'trialRetro', trialTricks: 'trialTricks', customDamage: 'customDamage', customRetro: 'customRetro', dynamicCamera: 'dynamicCamera', crashCam: 'crashCam', ghostOn: 'ghost', showFps: 'showFps', imperial: 'imperial', shareRuns: 'shareRuns' }[option];
     if (!key) return;
     this[option] = !this[option];
     this.store.set(key, this[option]);
@@ -1201,7 +1204,7 @@ export class Game {
     this.mode = 'trial';
     this.rules = this.trackRules(track < TRIAL_STUNTS, this.trialTricks);
     this.track = track;
-    this.clock = 0; this.runStep = 0; this.split = null; this.trialResult = null;
+    this.clock = 0; this.runStep = 0; this.split = null; this.trialResult = null; this.trialReported = false;
     this.poses = []; this.marks = {};
     const stunt = track >= TRIAL_STUNTS;
     this.ghost = this.ghostOn && !stunt ? loadGhost(this.store.get(`ghost${track}`), track) : null;
@@ -1246,6 +1249,21 @@ export class Game {
       if (this.landed && this.endTimer === 0 && !this.wreck && g && g[col] != null && m[col] != null) this.split = m[col] - g[col];
     }
     this.runStep++;
+  }
+
+  /**
+   * Stages on a stage or All Nine (not a stunt track): tell `onRunEnd` how the run ended, once per
+   * run: 'finish' (with its time in steps), 'wreck' or 'quit' (left or restarted part-way; only once
+   * the clock has started). Reads the run and changes nothing.
+   */
+  reportTrial(result) {
+    if (this.mode !== 'trial' || this.track >= TRIAL_STUNTS || this.trialReported) return;
+    if (result === 'quit' && this.clock === 0) return;
+    this.trialReported = true;
+    this.onRunEnd?.({
+      track: this.track, result, time: result === 'finish' ? this.clock : null, clock: this.clock, level: this.level,
+      damage: !!this.rules.damage, tricks: this.rules.tricks !== false, retro: !!this.rules.retro, ghost: !!this.ghost,
+    });
   }
 
   /** Time Trial: the run is over (finished, not wrecked); keep the time if it's the best. */
@@ -1358,6 +1376,7 @@ export class Game {
   nextPractice() { if (this.hasNextPractice) this.startPractice(this.lastLevel + 1); }
 
   restart() {
+    this.reportTrial('quit');
     if (this.mode === 'campaign') this.startCampaign({ tricks: !this.rules.flipBonus, retro: this.rules.retro });
     else if (this.mode === 'endless') this.startEndless();
     else if (this.mode === 'sandbox') this.startSandbox();
@@ -1501,6 +1520,7 @@ export class Game {
     if (this.mode === 'endless' && (this.screen === 'playing' || this.screen === 'paused')) this.saveEndlessBest();
     if (this.screen === 'playing' || this.screen === 'paused') {
       this.saveStuntBest();
+      this.reportTrial('quit');
       // Quitting Classic part-way still counts the points scored so far as a high score.
       if (this.mode === 'campaign' && this.rules.damage) { this.bankTricks(); this.saveBest(this.score); }
       this.saveStats();
@@ -2063,7 +2083,10 @@ export class Game {
       this.finished = !isWrecked;
       this.lastScore = this.score;
       if (this.mode === 'endless') this.saveEndlessBest();
-      else if (this.mode === 'trial') { if (this.isStunt) this.saveStuntBest(); else if (!isWrecked) this.finishTrial(); }
+      else if (this.mode === 'trial') {
+        if (this.isStunt) this.saveStuntBest(); else if (!isWrecked) this.finishTrial();
+        this.reportTrial(isWrecked ? 'wreck' : 'finish');
+      }
       else if (this.rules.damage && !this.isStunt && this.mode !== 'custom') this.saveBest(this.score);
       this.restartLatch = true;
       this.screen = 'gameOver';
