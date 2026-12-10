@@ -24,14 +24,14 @@ function watched() {
   return { g, ends };
 }
 
-test('Share Run Times is on by default, and its switch is saved', () => {
+test('Share Play Stats is on by default, and its switch is saved', () => {
   const store = memoryStore();
   const g = new Game(data, { store });
-  assert.equal(g.shareRuns, true);
-  g.toggle('shareRuns');
-  assert.equal(g.shareRuns, false);
-  assert.equal(store.get('shareRuns'), false);
-  assert.equal(new Game(data, { store }).shareRuns, false, 'read back');
+  assert.equal(g.shareStats, true);
+  g.toggle('shareStats');
+  assert.equal(g.shareStats, false);
+  assert.equal(store.get('shareStats'), false);
+  assert.equal(new Game(data, { store }).shareStats, false, 'read back');
 });
 
 test('a finished Stages run is reported once, with its time', () => {

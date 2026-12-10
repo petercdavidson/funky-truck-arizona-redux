@@ -98,7 +98,7 @@ npm dependencies. Keep it that way unless there's a strong reason to change.
   run by `Game.reportTrial`: finish with its time, wreck, or quit once the clock has started; stages
   and All Nine, not stunt tracks) to `/api/run`, with a random player id (`funkytruck.playerId`) and
   a saved queue for runs not yet sent (`funkytruck.runQueue`). On by default, off with Options →
-  Share Run Times (`game.shareRuns`, not in the pause menu); main.js sends only from the live host
+  Share Play Stats (`game.shareStats`, not in the pause menu); main.js sends only from the live host
   and never with a `?test=` parameter. `server/worker.js` (the site's only server code, for `/api/*`)
   checks each run (`checkRun`: keep it in step with `runPayload`) and stores it in D1
   (`funky-truck-runs`, `runs` table made on first use; no IP kept; a per-IP rate limit). Medal times:
