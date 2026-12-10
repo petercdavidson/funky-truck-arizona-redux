@@ -262,7 +262,7 @@ function doAction(a) {
     return;
   }
   sound.play('click');
-  if (['oneButton', 'classicTricks', 'classicRetro', 'practiceDamage', 'trialRetro', 'trialTricks', 'customDamage', 'customRetro', 'dynamicCamera', 'crashCam', 'ghostOn', 'showFps', 'imperial'].includes(a)) { game.toggle(a); return; }
+  if (['oneButton', 'classicTricks', 'classicRetro', 'practiceDamage', 'customDamage', 'customRetro', 'dynamicCamera', 'crashCam', 'ghostOn', 'showFps', 'imperial'].includes(a)) { game.toggle(a); return; }
   if (a === 'shareStats') { game.toggle(a); if (game.shareStats) telemetry.flush(); else telemetry.clear(); return; }
   if (a === 'play') game.showMenu('modes');
   else if (a === 'back') game.showMenu('title');
@@ -736,8 +736,26 @@ function highlightNewMenu() {
   if (first) { renderer.hover = first; renderer.padHover = true; }
 }
 
+/**
+ * The site's icon (the tab's, and the home screen's) shows your truck as you've built it in the
+ * garage: made again whenever its look changes (Renderer.truckIcon).
+ */
+let iconLook = '';
+function updateIcon() {
+  const L = game.look, key = `${L.body},${L.paint},${L.tyre},${L.hub}`;
+  if (key === iconLook || !renderer) return;
+  iconLook = key;
+  try {
+    for (const [rel, size] of [['icon', 64], ['apple-touch-icon', 256]]) {
+      const link = document.querySelector(`link[rel="${rel}"]`);
+      if (link) link.href = renderer.truckIcon(L, size).toDataURL('image/png');
+    }
+  } catch { /* (the page's own icons stay) */ }
+}
+
 function frame(now) {
   requestAnimationFrame(frame);
+  updateIcon();
   if (!last) last = now;
   // Sandbox's slow motion runs fewer steps a second (each step is the same as ever).
   const slow = game.mode === 'sandbox' && game.screen === 'playing' ? game.slowMotion : 1;
@@ -858,7 +876,7 @@ function applyTestParams() {
   if (test === 'bot') {
     // The stage bot's run (tools/stage-bot.mjs) played back as a Stages run, at the game's own pace.
     const stage = Number(q.get('stage')) || 0;
-    game.practiceDamage = true; game.trialRetro = false; game.trialTricks = true; game.ghostOn = false;
+    game.practiceDamage = true; game.ghostOn = false;
     game.showMenu('title');
     fetch('tests/fixtures/stage-runs.json').then((r) => r.json()).then((f) => {
       const run = f.runs[stage + 1];
@@ -876,7 +894,7 @@ function applyTestParams() {
     game.sandbox.course = Number(q.get('course')) || 0; // 0 Endless, 1-9 the stages, then the stunt tracks
     game.startSandbox();
   } else if (test === 'trial') {
-    game.trialRetro = q.get('retro') === '1';
+    if (q.get('damage') === '0') game.practiceDamage = false;
     game.startTrial(Number(q.get('stage')) || 0);
   } else if (test === 'classic') {
     game.startCampaign({ tricks: q.get('tricks') !== '0', retro: q.get('retro') === '1' });

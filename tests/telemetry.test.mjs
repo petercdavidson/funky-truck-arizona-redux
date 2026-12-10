@@ -49,7 +49,7 @@ test('a finished Stages run is reported once, with its time', () => {
   assert.equal(r.result, 'finish');
   assert.equal(r.time, g.trialResult.time);
   assert.deepEqual({ track: r.track, level: r.level, damage: r.damage, tricks: r.tricks, retro: r.retro, ghost: r.ghost },
-    { track: 0, level: 0, damage: false, tricks: true, retro: false, ghost: false });
+    { track: 0, level: 0, damage: false, tricks: false, retro: false, ghost: false });
   g.restart(); // (after the finish: not reported again)
   g.showMenu(g.quitScreen);
   assert.equal(ends.length, 1);
