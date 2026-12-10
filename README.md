@@ -269,16 +269,20 @@ screen long enough to read; one that comes too soon waits its turn. The trick tr
 
 ## Shared play stats
 
-The game sends anonymous play stats to its own server. For now that's the result of each Stages run
-on a stage or All Nine (finished with its time, wrecked, or left part-way), sent to `/api/run` and
-used to set fair medal times for each stage. Nothing
-personal goes with it: a random id made on your device (so each player counts once), the game's
-version, the track, the result, the time, and the run's switches (damage, tricks, 2006 Mode, ghost).
-No IP address or anything else about you is kept. Switch it off in **Options → Share Play Stats**;
-runs not yet sent are then forgotten. Only the real site sends anything (not a local copy).
+The game sends anonymous play stats to its own server, `/api/play`: how each run in Stages (a stage
+or All Nine), Classic, Endless and the stunt tracks went, and each Sandbox session. That's the result
+(finished, wrecked, left part-way, or the page closed mid-run), where on the track it ended (where it
+was wrecked), how long it was played, the score, Stages' time, Endless's distance, Sandbox's
+settings, and the run's switches (damage, tricks, 2006 Mode, ghost). They're used to set fair medal
+times and to find the hardest parts of the stages. Nothing personal goes with it: a random id made on
+your device (so each player counts once) and the game's version. No IP address or anything else
+about you is kept. Switch it off in **Options → Share Play Stats**; runs not yet sent are then
+forgotten. Only the real site sends anything (not a local copy).
 
 The client side is `src/telemetry.js`; the server is `server/worker.js`, which stores runs in the
-Cloudflare D1 database `funky-truck-runs`. `tools/medal-times.sql` turns them into medal times:
+Cloudflare D1 database `funky-truck-runs` (the `plays` table; `runs` has Stages runs from 1.27.x to
+1.28.1, and the `stage_runs` view has both). `tools/medal-times.sql` turns them into medal times, and
+`tools/play-stats.sql` has queries for the rest (where runs end, play time, Sandbox settings):
 
     npx wrangler d1 execute funky-truck-runs --remote --file tools/medal-times.sql
 

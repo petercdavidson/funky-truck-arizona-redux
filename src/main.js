@@ -30,7 +30,7 @@ const touchUI = document.getElementById('touch');
 
 let game, renderer;
 
-// Anonymous Stages run results (telemetry.js), sent to the game's own server: only from the real
+// Anonymous play results (telemetry.js), sent to the game's own server: only from the real
 // site (not a local server or a preview), with Share Play Stats on, and never with a test parameter.
 const LIVE_HOST = 'funkytruck.petercdavidson.com';
 const telemetry = new Telemetry({
@@ -38,7 +38,7 @@ const telemetry = new Telemetry({
   version: VERSION,
   uuid: () => crypto.randomUUID(),
   enabled: () => !!game?.shareStats && location.hostname === LIVE_HOST && !new URLSearchParams(location.search).has('test'),
-  send: (p) => fetch('/api/run', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(p), keepalive: true })
+  send: (p) => fetch('/api/play', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(p), keepalive: true })
     // (turned away as bad data: don't send it again; anything else: try again later)
     .then((r) => (r.ok ? 'sent' : r.status >= 400 && r.status < 500 && r.status !== 429 ? 'rejected' : 'failed'), () => 'failed'),
 });
@@ -207,7 +207,12 @@ function onKey(e, down) {
 
 window.addEventListener('keydown', (e) => onKey(e, true));
 window.addEventListener('keyup', (e) => onKey(e, false));
-document.addEventListener('visibilitychange', () => { if (document.hidden && game) game.saveStats(); });
+document.addEventListener('visibilitychange', () => {
+  if (!game) return;
+  if (document.hidden) game.saveStats();
+  // A run under way is kept aside while the page is hidden, in case it's never come back to.
+  if (document.hidden) telemetry.hold(game.runInfo('close')); else telemetry.unhold();
+});
 window.addEventListener('blur', () => {
   window.releaseTouches?.();
   for (const src of [keyboard, touchKeys, padKeys]) Object.assign(src, emptyKeys());
@@ -926,7 +931,7 @@ async function boot() {
     const assets = await loadAssets('assets/', (p) => { loadingBar.style.width = `${Math.round(p * 100)}%`; });
     game = new Game(assets.levels, { store });
     game.onRunEnd = (run) => { telemetry.report(run)?.catch(() => {}); };
-    telemetry.flush().catch(() => {});   // anything left from last time
+    telemetry.resume().catch(() => {});   // anything left from last time
     sound.setEnabled(game.soundOn);
     renderer = new Renderer(canvas, assets);
     window.__funkyTruck = { game, renderer }; // handy for debugging in the console

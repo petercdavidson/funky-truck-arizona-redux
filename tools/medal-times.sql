@@ -6,7 +6,7 @@
 --
 -- Run it (from the repo, signed in to Cloudflare with `npx wrangler login`):
 --   npx wrangler d1 execute funky-truck-runs --remote --file tools/medal-times.sql
-WITH now_runs AS (SELECT * FROM runs WHERE damage = 1 AND retro = 0 AND at >= 0),
+WITH now_runs AS (SELECT * FROM stage_runs WHERE damage = 1 AND retro = 0 AND at >= 0),
 best AS (SELECT track, pid, MIN(time) AS t FROM now_runs WHERE result = 'finish' GROUP BY track, pid),
 ranked AS (SELECT track, t, PERCENT_RANK() OVER (PARTITION BY track ORDER BY t) AS p FROM best),
 tried AS (SELECT track, COUNT(DISTINCT pid) AS players FROM now_runs GROUP BY track)

@@ -1,6 +1,6 @@
 // Cloudflare deployment: the game is a static site served from Workers static assets, at
-// https://funkytruck.petercdavidson.com, plus server/worker.js for /api/* only (anonymous Stages
-// run results, stored in the D1 database `funky-truck-runs`). The deploy workflow
+// https://funkytruck.petercdavidson.com, plus server/worker.js for /api/* only (anonymous play
+// results, stored in the D1 database `funky-truck-runs`). The deploy workflow
 // (.github/workflows/deploy.yml) builds _site (the game files only) and runs `wrangler deploy`.
 {
   "$schema": "https://unpkg.com/wrangler/config-schema.json",

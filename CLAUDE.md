@@ -98,15 +98,21 @@ npm dependencies. Keep it that way unless there's a strong reason to change.
 - `src/version.js`: the version on the title screen (the deploy stamps in the commit).
 - The site's icon is drawn from the truck's look (`Renderer.truckIcon`, `updateIcon` in main.js);
   `assets/favicon-32.png` and `icon-256.png` are only what shows before the game loads.
-- `src/telemetry.js` (no DOM): sends anonymous Stages run results (`Game.onRunEnd`, called once per
-  run by `Game.reportTrial`: finish with its time, wreck, or quit once the clock has started; stages
-  and All Nine, not stunt tracks) to `/api/run`, with a random player id (`funkytruck.playerId`) and
-  a saved queue for runs not yet sent (`funkytruck.runQueue`). On by default, off with Options →
-  Share Play Stats (`game.shareStats`, not in the pause menu); main.js sends only from the live host
-  and never with a `?test=` parameter. `server/worker.js` (the site's only server code, for `/api/*`)
-  checks each run (`checkRun`: keep it in step with `runPayload`) and stores it in D1
-  (`funky-truck-runs`, `runs` table made on first use; no IP kept; a per-IP rate limit). Medal times:
-  `tools/medal-times.sql`. Tests: `tests/telemetry.test.mjs` (no network).
+- `src/telemetry.js` (no DOM): sends anonymous play results (`Game.onRunEnd`, called once per run
+  by `Game.reportRun` with `Game.runInfo`: finish, wreck, or quit, left in its first second (Stages:
+  before the clock starts) not counted) for Stages (stages and All Nine), Classic, Endless, the stunt
+  tracks and Sandbox sessions (not Practice's plain runs or custom stages) to `/api/play`: where it
+  ended (`x`, `y`, stage px, where it was wrecked: `endPos`), steps played (`runSteps`), score,
+  Endless's metres, Sandbox's settings. A random player id (`funkytruck.playerId`), a saved queue for
+  runs not yet sent (`funkytruck.playQueue`), and a run under way when the page is hidden kept aside
+  (`funkytruck.openRun`: dropped on coming back, sent as a `close` next load if the page never did).
+  On by default, off with Options → Share Play Stats (`game.shareStats`, not in the pause menu);
+  main.js sends only from the live host and never with a `?test=` parameter. `server/worker.js`
+  (the site's only server code, for `/api/*`) checks each play with the client's own `checkPlay` and
+  stores it in D1 (`funky-truck-runs`, `plays` table made on first use; no IP kept; a per-IP rate
+  limit). `/api/run` and the `runs` table are 1.27.x to 1.28.1's Stages runs, still taken from old
+  copies; the `stage_runs` view is every Stages run from both. Queries: `tools/medal-times.sql`,
+  `tools/play-stats.sql`. Tests: `tests/telemetry.test.mjs` (no network).
 - `assets/stunts.json`: the stunt tracks (after the nine stages; in Time Trial as tracks TRIAL_STUNTS on), built by
   `node tools/make-stunts.mjs` from the stages' own column shapes and joins, stored a column at a
   time (`unpackLevel` in `game.js`). Edit the designs in that script and rerun it; don't hand-edit

@@ -839,8 +839,12 @@ export class Game {
     this.imperial = flag('imperial', false);
     // Options: send anonymous play stats (telemetry.js, in main.js). 1.27.3 saved it as 'shareRuns'.
     this.shareStats = flag('shareStats', flag('shareRuns', true));
-    // Stages: called once when a run on a stage or All Nine ends (finished, wrecked or quit). See reportTrial.
+    // Called once when a run ends (finished, wrecked or quit), with how it went: Stages, Classic,
+    // Endless, the stunt tracks and Sandbox (src/telemetry.js). See runInfo and reportRun.
     this.onRunEnd = null;
+    this.runReported = true;          // whether this run has been reported (or there's none)
+    this.runSteps = 0;                // steps played this run (not counting pauses)
+    this.endPos = null;               // where the truck was wrecked, in stage px (for the report)
     this.padMap = validPadMap(this.store.get('padMap'));   // the gamepad's buttons (pad.js)
     this.padListen = null;            // the Controller screen: the action waiting for a button press   // speeds in mph, heights in ft and mi (units.js)
     // Time Trial: the best time on each track (see trial.js), and the run under way.
@@ -1214,7 +1218,7 @@ export class Game {
     this.mode = 'trial';
     this.rules = this.trackRules(track < TRIAL_STUNTS, track >= TRIAL_STUNTS, false);
     this.track = track;
-    this.clock = 0; this.runStep = 0; this.split = null; this.trialResult = null; this.trialReported = false;
+    this.clock = 0; this.runStep = 0; this.split = null; this.trialResult = null;
     this.poses = []; this.marks = {};
     const stunt = track >= TRIAL_STUNTS;
     this.ghost = this.ghostOn && !stunt ? loadGhost(this.store.get(`ghost${track}`), track) : null;
@@ -1262,19 +1266,53 @@ export class Game {
   }
 
   /**
-   * Stages on a stage or All Nine (not a stunt track): tell `onRunEnd` how the run ended, once per
-   * run: 'finish' (with its time in steps), 'wreck' or 'quit' (left or restarted part-way; only once
-   * the clock has started). Reads the run and changes nothing.
+   * What the play stats say a run is (src/telemetry.js): its mode and track, or null for a run
+   * they leave out (Practice's plain runs, custom stages, the title's truck).
    */
-  reportTrial(result) {
-    if (this.mode !== 'trial' || this.track >= TRIAL_STUNTS || this.trialReported) return;
-    if (result === 'quit' && this.clock === 0) return;
-    this.trialReported = true;
-    this.onRunEnd?.({
-      track: this.track, result, time: result === 'finish' ? this.clock : null, clock: this.clock, level: this.level,
-      damage: !!this.rules.damage, tricks: this.rules.tricks !== false, retro: !!this.rules.retro, ghost: !!this.ghost,
-    });
+  get playKind() {
+    if (this.mode === 'trial') return this.track >= TRIAL_STUNTS ? { mode: 'stunt', track: this.track - TRIAL_STUNTS } : { mode: 'stages', track: this.track };
+    if (this.mode === 'campaign') return { mode: 'classic', track: null };
+    if (this.mode === 'endless') return { mode: 'endless', track: null };
+    if (this.mode === 'sandbox') return { mode: 'sandbox', track: this.sandbox.course };
+    return null;
   }
+
+  /**
+   * How this run went, for the play stats, if it ended now with `result` ('finish', 'wreck',
+   * 'quit' or 'close'); null if it isn't one they count, it's been reported already, or it was
+   * left before it really began (Stages: before the clock started; elsewhere, in its first second).
+   * Reads the run and changes nothing.
+   */
+  runInfo(result) {
+    const kind = this.playKind;
+    if (!kind || this.runReported) return null;
+    const left = result === 'quit' || result === 'close';
+    if (left && (kind.mode === 'stages' ? this.clock === 0 : this.runSteps < 70)) return null;
+    const [x, y] = this.endPos ?? this.stagePos(this.focus);
+    const { mode } = kind;
+    return {
+      mode, track: kind.track, result, steps: this.runSteps,
+      time: mode === 'stages' && result === 'finish' ? this.clock : null,
+      clock: mode === 'stages' || mode === 'stunt' ? this.clock : null,
+      level: mode === 'stages' || mode === 'classic' ? this.level : null,
+      x, y, score: Math.max(0, Math.round(this.score)),
+      metres: mode === 'endless' || (mode === 'sandbox' && this.onCourse) ? this.metres : null,
+      damage: !!this.rules.damage, tricks: this.rules.tricks !== false, retro: !!this.rules.retro, ghost: !!this.ghost,
+      // (Sandbox's settings: their choice indices, not the saved markers of settings moved on)
+      self: !!this.selfWrecked, settings: mode === 'sandbox' ? Object.fromEntries(Object.entries(this.sandbox).filter(([, v]) => Number.isInteger(v))) : null,
+    };
+  }
+
+  /** The run has ended with `result`: tell `onRunEnd` how it went (once a run; see runInfo). */
+  reportRun(result) {
+    const info = this.runInfo(result);
+    if (!info) return;
+    this.runReported = true;
+    this.onRunEnd?.(info);
+  }
+
+  /** A point in the world as it is now, in the stage's own px (whole), however far the world has scrolled. */
+  stagePos([x, y]) { return [Math.round(x + this.shiftTotal[0]), Math.round(y + this.shiftTotal[1])]; }
 
   /** Time Trial: the run is over (finished, not wrecked); keep the time if it's the best. */
   finishTrial() {
@@ -1301,6 +1339,7 @@ export class Game {
     else { this.level = firstLevel; this.lastLevel = firstLevel; }
     this.score = 0; this.bonus = 0; this.damage = 0; this.hits = new Array(HIT_DIRS).fill(0);
     this.wrecked = false; this.finished = false;
+    this.runReported = false; this.runSteps = 0; this.endPos = null;
     this.stats.runs++;
     this.startStage();
   }
@@ -1387,7 +1426,7 @@ export class Game {
   nextPractice() { if (this.hasNextPractice) this.startPractice(this.lastLevel + 1); }
 
   restart() {
-    this.reportTrial('quit');
+    this.reportRun('quit');
     if (this.mode === 'campaign') this.startCampaign({ tricks: !this.rules.flipBonus, retro: this.rules.retro });
     else if (this.mode === 'endless') this.startEndless();
     else if (this.mode === 'sandbox') this.startSandbox();
@@ -1531,7 +1570,7 @@ export class Game {
     if (this.mode === 'endless' && (this.screen === 'playing' || this.screen === 'paused')) this.saveEndlessBest();
     if (this.screen === 'playing' || this.screen === 'paused') {
       this.saveStuntBest();
-      this.reportTrial('quit');
+      this.reportRun('quit');
       // Quitting Classic part-way still counts the points scored so far as a high score.
       if (this.mode === 'campaign' && this.rules.damage) { this.bankTricks(); this.saveBest(this.score); }
       this.saveStats();
@@ -2073,6 +2112,7 @@ export class Game {
     }
     if (this.damage === 1000 && this.rules.damage) {
       this.ticker = 'Your truck is wrecked - Game over !'; this.tickerTimer = 140; this.endTimer = 210;
+      this.endPos = this.stagePos(this.focus);   // (for the play stats: where it happened)
       if (!this.rules.retro) {
         // The truck comes apart and collapses; the pieces tumble for a moment before the game-over
         // screen. (One wrecked on purpose is in pieces already.) Classic keeps the original's
@@ -2099,9 +2139,9 @@ export class Game {
       if (this.mode === 'endless') this.saveEndlessBest();
       else if (this.mode === 'trial') {
         if (this.isStunt) this.saveStuntBest(); else if (!isWrecked) this.finishTrial();
-        this.reportTrial(isWrecked ? 'wreck' : 'finish');
       }
       else if (this.rules.damage && !this.isStunt && this.mode !== 'custom') this.saveBest(this.score);
+      this.reportRun(isWrecked ? 'wreck' : 'finish');
       this.restartLatch = true;
       this.screen = 'gameOver';
       this.saveStats();
@@ -2127,6 +2167,7 @@ export class Game {
     this.lastScore = this.score;
     this.wrecked = false; this.finished = true;
     this.saveEndlessBest();
+    this.reportRun('quit');
     this.saveStats();
     this.restartLatch = true;
     this.screen = 'gameOver';
@@ -2140,6 +2181,7 @@ export class Game {
       case 'playing':
         if (!this.world) return;
         if (this.wreck) this.stepWreck(); else this.stepTruck(this.world);
+        this.runSteps++;
         this.capSpeed();
         if (this.battle) this.battle.step();
         // Boosting counts as landing (the speedometer, altimeter, camera and clock start): taking

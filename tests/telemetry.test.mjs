@@ -1,11 +1,11 @@
-// Anonymous Stages run results: the game's hook (Game.reportTrial), the sending queue
+// Anonymous play results: the game's hook (Game.runInfo, Game.reportRun), the sending queue
 // (src/telemetry.js) and the server's endpoint (server/worker.js). Nothing here touches the network.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Game, unpackLevel } from '../src/game.js';
 import { TRIAL_ALL, TRIAL_STUNTS } from '../src/trial.js';
-import { Telemetry, runPayload, QUEUE_MAX } from '../src/telemetry.js';
+import { Telemetry, runPayload, checkPlay, QUEUE_MAX } from '../src/telemetry.js';
 import worker, { checkRun } from '../server/worker.js';
 import { memoryStore } from './helpers.mjs';
 import { drive } from './bot.mjs';
@@ -14,7 +14,10 @@ const data = JSON.parse(readFileSync(new URL('../assets/levels.json', import.met
 data.stunts = JSON.parse(readFileSync(new URL('../assets/stunts.json', import.meta.url))).map(unpackLevel);
 
 const PID = '0f8fad5b-d9cb-469f-a165-70867728950e';
-const run = (o = {}) => ({ track: 2, result: 'finish', time: 4000, clock: 4000, level: 2, damage: true, tricks: true, retro: false, ghost: false, ...o });
+const run = (o = {}) => ({ mode: 'stages', track: 2, result: 'finish', steps: 4500, time: 4000, clock: 4000, level: 2, x: 5000, y: 300, score: 0, metres: null,
+  damage: true, tricks: true, retro: false, ghost: false, self: false, settings: null, ...o });
+/** A run as 1.27.x to 1.28.1 sent it (to /api/run). */
+const oldRun = (o = {}) => ({ v: '1.27.3', pid: PID, track: 2, result: 'finish', time: 4000, clock: 4000, level: 2, damage: true, tricks: true, retro: false, ghost: false, ...o });
 
 /** A game whose run endings are collected in `ends`. */
 function watched() {
@@ -85,25 +88,98 @@ test('a wreck in Stages is reported as a wreck', () => {
   assert.equal(ends[0].time, null);
 });
 
-test('stunt tracks and other modes report nothing', () => {
+/** Play `g` for `n` steps (the truck sitting at the start, mostly). */
+const play = (g, n) => { for (let i = 0; i < n && g.screen === 'playing'; i++) g.step(); };
+
+test('Classic, Endless, stunt tracks and Sandbox report their runs too; Practice\'s plain runs and custom stages don\'t', () => {
   const { g, ends } = watched();
-  g.startTrial(TRIAL_STUNTS);
-  for (let i = 0; i < 400; i++) g.step();
+  g.startCampaign({ tricks: true, retro: false });
+  play(g, 400);
+  g.showMenu(g.quitScreen);
+  g.startEndless();
+  play(g, 400);
+  g.endRun();
+  g.startTrial(TRIAL_STUNTS + 1);
+  play(g, 400);
+  g.restart();
+  g.setSandbox('gravity', 1);
+  g.startSandbox();
+  play(g, 400);
   g.showMenu(g.quitScreen);
   g.startPractice(0);
-  for (let i = 0; i < 400; i++) g.step();
+  play(g, 400);
   g.showMenu(g.quitScreen);
-  g.startCampaign({ tricks: true, retro: false });
-  for (let i = 0; i < 400; i++) g.step();
-  g.showMenu(g.quitScreen);
+  assert.deepEqual(ends.map((r) => [r.mode, r.track, r.result]),
+    [['classic', null, 'quit'], ['endless', null, 'quit'], ['stunt', 1, 'quit'], ['sandbox', 0, 'quit']]);
+  for (const r of ends) {
+    assert.equal(r.steps, 400, `${r.mode}: steps played`);
+    assert.ok(Number.isInteger(r.x) && Number.isInteger(r.y), `${r.mode}: where`);
+    assert.ok(runPayload(r, '1.28.2', PID), `${r.mode}: a valid payload`);
+  }
+  const [classic, endless, stunt, sandbox] = ends;
+  assert.equal(classic.level, 0);
+  assert.ok(Number.isInteger(endless.metres));
+  assert.equal(stunt.level, null);
+  assert.ok(Number.isInteger(stunt.clock));
+  assert.equal(sandbox.settings.gravity, 1);
+  assert.equal(sandbox.settings.course, 0);
+  assert.ok(Number.isInteger(sandbox.metres), 'Sandbox on Endless covers metres');
+});
+
+test('a run left in its first second isn\'t reported; nor is one twice', () => {
+  const { g, ends } = watched();
+  g.startEndless();
+  play(g, 30);
+  g.showMenu('title');
+  g.startSandbox();
+  play(g, 30);
+  g.restart();
+  assert.equal(ends.length, 0);
+  play(g, 100);
+  g.restart();
+  assert.equal(ends.length, 1);
+  g.showMenu('title'); // (the restarted run, under a second)
+  assert.equal(ends.length, 1);
+});
+
+test('a Classic wreck is reported where it happened, on the stage it happened on, with its score', () => {
+  const { g, ends } = watched();
+  g.startCampaign({ tricks: false, retro: false });
+  play(g, 300);
+  const where = g.stagePos(g.focus);
+  g.damage = 1000;
+  play(g, 2000);
+  assert.equal(g.screen, 'gameOver');
+  assert.equal(ends.length, 1);
+  const [r] = ends;
+  assert.deepEqual([r.mode, r.result, r.level, r.score], ['classic', 'wreck', 0, g.score]);
+  assert.ok(Math.hypot(r.x - where[0], r.y - where[1]) < 10, 'where it was wrecked (a step later), not where its pieces ended up');
+  assert.equal(r.tricks, false);
+  g.restart();
+  assert.equal(ends.length, 1, 'once');
+});
+
+test('runInfo changes nothing, and a hidden page\'s run is a close', () => {
+  const { g, ends } = watched();
+  g.startTrial(3);
+  play(g, 300);
+  const before = JSON.stringify([g.truck.T, g.score, g.clock, g.runSteps]);
+  const info = g.runInfo('close');
+  assert.equal(JSON.stringify([g.truck.T, g.score, g.clock, g.runSteps]), before);
+  assert.equal(info.result, 'close');
   assert.equal(ends.length, 0);
 });
 
 test('only well-formed runs make a payload', () => {
   assert.equal(runPayload(run(), '1.27.3', PID).time, 4000);
   assert.equal(runPayload(run({ result: 'wreck', time: 99 }), '1.27.3', PID).time, null, 'only a finish has a time');
-  for (const bad of [run({ track: 10 }), run({ result: 'win' }), run({ time: 0 }), run({ time: 1.5 }), run({ level: 9 }), run({ clock: -1 }), null, 'x'])
+  for (const bad of [run({ track: 10 }), run({ result: 'win' }), run({ time: 0 }), run({ time: 1.5 }), run({ level: 9 }), run({ clock: -1 }),
+    run({ mode: 'battle' }), run({ mode: 'classic' }), run({ mode: 'endless', track: null, level: null, clock: null, time: null, result: 'quit' }),
+    run({ mode: 'sandbox', track: 0, level: null, clock: null, result: 'quit', settings: { gravity: 'moon' } }),
+    run({ x: 1.5 }), run({ steps: -1 }), run({ settings: { power: 1 } }), null, 'x'])
     assert.equal(runPayload(bad, '1.27.3', PID), null, JSON.stringify(bad));
+  const sandbox = run({ mode: 'sandbox', track: 12, level: null, clock: null, result: 'close', metres: null, settings: { course: 12, gravity: 1 } });
+  assert.deepEqual(runPayload(sandbox, '1.27.3', PID).settings, { course: 12, gravity: 1 });
   assert.equal(runPayload(run(), 'dev', PID), null, 'a version');
   assert.equal(runPayload(run(), '1.27.3', 'me'), null, 'a random id');
 });
@@ -127,7 +203,8 @@ test('runs are sent with one lasting random player id', async () => {
   assert.equal(sent[0].pid, sent[1].pid);
   assert.equal(store.get('playerId'), sent[0].pid);
   assert.deepEqual(t.queue, [], 'nothing left waiting');
-  assert.deepEqual(Object.keys(sent[0]).sort(), ['clock', 'damage', 'ghost', 'level', 'pid', 'result', 'retro', 'time', 'track', 'tricks', 'v']);
+  assert.deepEqual(Object.keys(sent[0]).sort(), ['clock', 'damage', 'ghost', 'level', 'metres', 'mode', 'pid', 'result', 'retro', 'score', 'self',
+    'settings', 'steps', 'time', 'track', 'tricks', 'v', 'x', 'y']);
 });
 
 test('runs that can\'t be sent wait for next time; ones turned away are dropped', async () => {
@@ -154,12 +231,40 @@ test('the queue is capped, checked when read back, and cleared when sharing is s
   for (let i = 0; i < QUEUE_MAX + 5; i++) await t.report(run({ clock: i }));
   assert.equal(t.queue.length, QUEUE_MAX);
   assert.equal(t.queue[0].clock, 5, 'the oldest go first');
-  store.set('runQueue', [...t.queue, { nonsense: true }, 'x']);
+  store.set('playQueue', [...t.queue, { nonsense: true }, 'x']);
   assert.equal(t.queue.length, QUEUE_MAX, 'junk is ignored');
   t.clear();
   assert.deepEqual(t.queue, []);
-  store.set('runQueue', 'garbage');
+  store.set('playQueue', 'garbage');
   assert.deepEqual(t.queue, []);
+});
+
+test('a run kept aside while the page is hidden is dropped when it comes back, and sent as a close if it never does', async () => {
+  const store = memoryStore();
+  const a = fake({ store, outcomes: ['failed'] });
+  a.t.hold(run({ result: 'quit', time: null }));
+  assert.equal(store.get('openRun').result, 'close');
+  a.t.unhold();
+  assert.equal(store.get('openRun'), null, 'back on the page: the run goes on');
+  a.t.hold(run({ result: 'quit', time: null }));
+  const b = fake({ store }); // (the next time the game's opened)
+  await b.t.resume();
+  assert.deepEqual(b.sent.map((p) => [p.mode, p.result]), [['stages', 'close']]);
+  assert.equal(store.get('openRun'), null);
+  a.t.hold(run({ result: 'quit', time: null }));
+  await a.t.report(run());
+  assert.equal(store.get('openRun'), null, 'a run that ends forgets the one kept aside');
+  a.t.hold(null);
+  assert.equal(store.get('openRun'), null, 'nothing under way: nothing kept');
+});
+
+test('runs left waiting by older versions are sent as Stages plays', async () => {
+  const store = memoryStore();
+  store.set('runQueue', [oldRun(), oldRun({ result: 'wreck', time: null, track: 9, level: 4 }), { junk: 1 }]);
+  const { t, sent } = fake({ store });
+  await t.resume();
+  assert.deepEqual(sent.map((p) => [p.mode, p.track, p.result, p.time, p.steps]), [['stages', 2, 'finish', 4000, null], ['stages', 9, 'wreck', null, null]]);
+  assert.equal(store.get('runQueue'), null);
 });
 
 test('with sharing off (or not on the real site), nothing is queued or sent', async () => {
@@ -167,7 +272,9 @@ test('with sharing off (or not on the real site), nothing is queued or sent', as
   await t.report(run());
   await t.flush();
   assert.equal(sent.length, 0);
-  assert.equal(store.get('runQueue'), null);
+  assert.equal(store.get('playQueue'), null);
+  t.hold(run());
+  assert.equal(store.get('openRun'), null);
   assert.equal(store.get('playerId'), null, 'no id is even made');
 });
 
@@ -188,13 +295,27 @@ function env({ allow = true } = {}) {
 const post = (body, path = '/api/run', method = 'POST') => new Request(`https://funkytruck.petercdavidson.com${path}`,
   { method, body: method === 'POST' ? (typeof body === 'string' ? body : JSON.stringify(body)) : undefined });
 
-test('the server stores a good run, without anything about the sender', async () => {
+test('the server stores a good play, without anything about the sender', async () => {
   const e = env();
-  const p = runPayload(run(), '1.27.3', PID);
+  const p = runPayload(run({ mode: 'sandbox', track: 3, level: null, clock: null, time: null, result: 'quit', settings: { course: 3, gravity: 2 } }), '1.28.2', PID);
+  const res = await worker.fetch(post(p, '/api/play'), e);
+  assert.equal(res.status, 204);
+  assert.equal(e.rows.length, 1);
+  assert.match(e.execs[0], /CREATE TABLE IF NOT EXISTS runs[^]*CREATE TABLE IF NOT EXISTS plays[^]*CREATE VIEW IF NOT EXISTS stage_runs/);
+  assert.match(e.rows[0].sql, /INSERT INTO plays/);
+  const v = e.rows[0].v;
+  assert.equal(v.length, 20);
+  assert.deepEqual(v.slice(1), ['1.28.2', PID, 'sandbox', 3, 'quit', 4500, null, null, null, 5000, 300, 0, null, 1, 1, 0, 0, 0, '{"course":3,"gravity":2}']);
+  assert.equal(typeof v[0], 'number', 'when it arrived');
+});
+
+test('the server still stores an old Stages run, without anything about the sender', async () => {
+  const e = env();
+  const p = oldRun();
   const res = await worker.fetch(post(p), e);
   assert.equal(res.status, 204);
   assert.equal(e.rows.length, 1);
-  assert.match(e.execs[0], /CREATE TABLE IF NOT EXISTS runs/);
+  assert.match(e.rows[0].sql, /INSERT INTO runs/);
   const v = e.rows[0].v;
   assert.equal(v.length, 12);
   assert.deepEqual(v.slice(1), ['1.27.3', PID, 2, 'finish', 4000, 4000, 2, 1, 1, 0, 0]);
@@ -203,19 +324,29 @@ test('the server stores a good run, without anything about the sender', async ()
 
 test('the server turns away bad runs, other paths and methods, and floods', async () => {
   const e = env();
-  assert.equal((await worker.fetch(post({ ...runPayload(run(), '1.27.3', PID), track: 12 }), e)).status, 400);
+  assert.equal((await worker.fetch(post({ ...oldRun(), track: 12 }), e)).status, 400);
+  assert.equal((await worker.fetch(post({ ...runPayload(run(), '1.27.3', PID), track: 12 }, '/api/play'), e)).status, 400);
+  assert.equal((await worker.fetch(post(oldRun(), '/api/play'), e)).status, 400, 'an old run is not a play');
   assert.equal((await worker.fetch(post('{not json'), e)).status, 400);
   assert.equal((await worker.fetch(post('x'.repeat(5000)), e)).status, 413);
   assert.equal((await worker.fetch(post(null, '/api/run', 'GET'), e)).status, 405);
   assert.equal((await worker.fetch(post({}, '/api/other'), e)).status, 404);
-  assert.equal((await worker.fetch(post(runPayload(run(), '1.27.3', PID)), env({ allow: false }))).status, 429);
+  assert.equal((await worker.fetch(post(oldRun()), env({ allow: false }))).status, 429);
   assert.equal(e.rows.length, 0);
 });
 
-test('the client and the server agree on what a good run is', () => {
-  const good = [run(), run({ result: 'wreck' }), run({ result: 'quit', clock: 1 }), run({ track: 9, level: 8 })];
-  for (const r of good) assert.ok(checkRun(runPayload(r, '1.27.3', PID)), JSON.stringify(r));
-  assert.equal(checkRun({ ...runPayload(run(), '1.27.3', PID), damage: 1 }), null, 'flags are true or false');
-  assert.equal(checkRun({ ...runPayload(run({ result: 'quit' }), '1.27.3', PID), time: 5 }), null, 'only a finish has a time');
+test('the server checks an old run as 1.27.x to 1.28.1 made it', () => {
+  for (const r of [oldRun(), oldRun({ result: 'wreck', time: null }), oldRun({ result: 'quit', time: null, clock: 1 }), oldRun({ track: 9, level: 8 })])
+    assert.ok(checkRun(r), JSON.stringify(r));
+  assert.equal(checkRun(oldRun({ damage: 1 })), null, 'flags are true or false');
+  assert.equal(checkRun(oldRun({ result: 'quit', time: 5 })), null, 'only a finish has a time');
   assert.equal(checkRun([]), null);
+});
+
+test('every payload the client makes, the server takes', () => {
+  for (const r of [run(), run({ result: 'wreck' }), run({ result: 'close', clock: 1 }), run({ track: 9, level: 8 }),
+    run({ mode: 'classic', track: null, clock: null, time: null, result: 'wreck', score: 123456 }),
+    run({ mode: 'stunt', track: 0, level: null, result: 'quit', score: 9000 })])
+    assert.ok(checkPlay(runPayload(r, '1.27.3', PID)), JSON.stringify(r));
+  assert.equal(checkPlay({ ...runPayload(run(), '1.27.3', PID), self: 0 }), null, 'flags are true or false');
 });
