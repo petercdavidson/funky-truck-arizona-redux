@@ -307,11 +307,14 @@ function pauseButtons(place) {
 function gameOverButtons(column, grid) {
   const practice = (g) => g.mode === 'practice', trial = (g) => g.mode === 'trial';
   const gridded = (g) => practice(g) || trial(g), other = (g) => !gridded(g);
+  const hasNext = (g) => (practice(g) && g.hasNextPractice) || (trial(g) && g.hasNextTrial);
   return [
     { label: 'Play Again', action: 'again', rect: column(0), show: other },
     { label: (g) => (g.mode === 'sandbox' ? 'Sandbox Menu' : g.mode === 'custom' ? 'Stages' : 'Menu'), action: 'menu', rect: column(1), show: other },
-    { label: (g) => (trial(g) ? 'Retry' : 'Again'), action: 'again', rect: grid(0), show: gridded },
-    { label: 'Next', action: 'nextStage', rect: grid(1), show: (g) => (practice(g) && g.hasNextPractice) || (g.mode === 'trial' && g.hasNextTrial) },
+    // the same stage again: beside Next, or across both columns when there's no next stage
+    { label: (g) => (trial(g) ? 'Retry' : 'Again'), action: 'again', rect: grid(0), show: (g) => gridded(g) && hasNext(g) },
+    { label: (g) => (trial(g) ? 'Retry' : 'Again'), action: 'again', rect: { ...grid(0), w: grid(1).x + grid(1).w - grid(0).x }, show: (g) => gridded(g) && !hasNext(g) },
+    { label: 'Next', action: 'nextStage', rect: grid(1), show: hasNext },
     // back to the list of stages, across the width of both columns
     { label: 'Stages', action: 'menu', rect: { ...grid(2), w: grid(3).x + grid(3).w - grid(2).x }, show: gridded },
   ];
@@ -2345,16 +2348,16 @@ export class Renderer {
       // a stunt track: the trick score, and the track's best (kept with damage on)
       const r = game.stuntResult, best = game.stuntBests[game.track];
       if (r?.record) title = 'New Best!';
-      lines = [`Score: ${game.lastScore.toLocaleString('en-US')}`, !game.stuntCounts ? 'Practice Mode: not kept as a best' : best ? `Best: ${best.toLocaleString('en-US')}` : ''];
+      lines = [`Score: ${game.lastScore.toLocaleString('en-US')}`, !game.stuntCounts ? 'Practice Mode: score not recorded' : best ? `Best: ${best.toLocaleString('en-US')}` : ''];
     } else if (game.mode === 'trial') {
       const r = game.trialResult, best = game.trialBests[game.track];
       if (!r) lines = ['Did not finish', best ? `Best: ${formatTime(best)}` : ''];
       else if (!r.counts) {
         title = 'Finished';
-        lines = [`Time: ${formatTime(r.time)}`, 'Practice Mode: not a record'];
+        lines = [`Time: ${formatTime(r.time)}`, 'Practice Mode: time not recorded'];
       } else {
         title = r.record ? 'New Record!' : 'Finished';
-        const gap = r.best === null ? 'Your first time on the board'
+        const gap = r.best === null ? ''
           : r.time < r.best ? `${formatGap(r.best - r.time).slice(1)} s faster than your best`
             : r.time === r.best ? 'Equals your best' : `${formatGap(r.time - r.best).slice(1)} s behind your best`;
         gapColor = r.best === null || r.time === r.best ? null : r.time < r.best ? AHEAD : BEHIND;
