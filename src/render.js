@@ -10,6 +10,7 @@ import { VERSION, BUILD } from './version.js';
 import { Wreck } from './wreck.js';
 import { damagedFrame, hitFrame, damageStage, Smoke, enginePoint, wispShare, strutBend, rattle, damagedTyre, damagedHub, damagedBar } from './render-damage.js';
 import { EXTRA_SHAPES } from './extra-shapes.js';
+import { RecordingContext } from './record-ctx.js';
 import { TRIAL_ALL, TRIAL_STUNTS, formatTime, formatGap } from './trial.js';
 import { battleBack, battleFront, battleHud } from './render-battle.js';
 import { circles } from './battle.js';
@@ -39,6 +40,9 @@ const DEG = Math.PI / 180;
 const WEED_CENTRE = [30.5, 32.5];
 const FILL_SCREENS = new Set(['playing', 'paused', 'pauseOptions', 'pauseCamera', 'sandboxTweaks', 'gameOver']);
 const MENU_SCREENS = new Set(['title', 'modes', 'stats', 'options', 'cameraOptions', 'padMap', 'help', 'garage', 'classicSelect', 'trialSelect', 'sandbox', 'sandboxStats', 'stageEditor', 'stageLoad']);
+// Drawn over the world through Renderer.overlayLayer; the paused ones aren't drawn again until something on them changes.
+const OVERLAY_SCREENS = new Set(['paused', 'pauseOptions', 'pauseCamera', 'sandboxTweaks']);
+const PAUSED_SCREENS = OVERLAY_SCREENS; // (all of them: Tweaks is opened from the pause menu)
 const AHEAD = '#8ff0a4', BEHIND = '#ffb0a0'; // Time Trial gaps: ahead of / behind your best
 const FILL_TILE = 1;   // solid dirt
 const BUTTON_FILL = 'rgba(107, 74, 64, 0.92)';
@@ -622,6 +626,8 @@ export class Renderer {
   constructor(canvas, assets) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
+    // (a canvas whose graphics memory was lost comes back blank: draw the next frame in full)
+    canvas.addEventListener?.('contextrestored', () => { this.stillKey = null; });
     this.a = assets;
     this.scale = 1;      // device pixels per stage unit
     this.offX = 0; this.offY = 0;
@@ -642,6 +648,7 @@ export class Renderer {
   resize(cssW, cssH, dpr, game = null) {
     this.canvas.width = Math.round(cssW * dpr);
     this.canvas.height = Math.round(cssH * dpr);
+    this.stillKey = null; // (setting the size clears the canvas, even to the size it was: draw the next frame)
     this.cssPerDevice = 1 / dpr;
     // (laid out for the screen showing, so a tap before the next frame lands where it looks: before
     // 1.25.0 it was laid out for the title screen until then)
@@ -2453,7 +2460,73 @@ export class Renderer {
   /** Draw a full frame. `v` holds interpolated positions. */
   draw(game, v) {
     this.layout(game);
-    if (this.retro) this.drawRetro(game, v); else this.paint(game, v);
+    if (this.retro) { this.overlay = null; this.drawRetro(game, v); return; }
+    // The pause menus (and Sandbox's Tweaks) are drawn on a canvas of their own (`overlayLayer`):
+    // worked out first, and while the game is paused, if nothing on screen has changed since
+    // the last frame, nothing's drawn at all (the canvas keeps what's on it).
+    this.overlay = OVERLAY_SCREENS.has(game.screen) ? this.recordOverlay(game) : null;
+    const still = this.overlay && PAUSED_SCREENS.has(game.screen)
+      ? `${game.screen}|${this.canvas.width}x${this.canvas.height}|${game.soundBlocked}|${this.overlay.key}` : null;
+    if (still && still === this.stillKey) {
+      // (keep the smoke's clock going, so it isn't taken for the world not being drawn for a while)
+      if (this.smokeT != null) this.smokeT = performance.now() / 1000;
+      return;
+    }
+    this.stillKey = still;
+    this.paint(game, v);
+  }
+
+  /** Draw an overlay screen into a RecordingContext (record-ctx.js); returns { rec, key }. */
+  recordOverlay(game) {
+    const rec = (this.recorder ||= new RecordingContext()), real = this.ctx;
+    rec.begin();
+    this.ctx = rec.ctx;
+    try {
+      this.stageTransform();
+      rec.ctx.beginPath();
+      rec.ctx.rect(0, 0, this.viewW, this.viewH);
+      rec.ctx.clip();
+      this.menuTransform();
+      this.overlayScreen(game, game.screen);
+    } finally { this.ctx = real; }
+    return { rec, key: rec.key() };
+  }
+
+  /** The screens drawn over the world through `overlayLayer`. */
+  overlayScreen(game, screen) {
+    switch (screen) {
+      case 'paused': this.paused(game); break;
+      case 'pauseOptions': this.pauseOptions(game); break;
+      case 'pauseCamera': this.pauseOptions(game, 'pauseCamera'); break;
+      case 'sandboxTweaks': this.overlayDim(0.55); this.sandboxScreen(game, 'sandboxTweaks'); break;
+    }
+  }
+
+  /**
+   * The recorded overlay, drawn onto a whole-screen canvas of its own only when it changes, and
+   * copied in: drawn straight onto the game's canvas, the pause menu's buttons took Chrome on a
+   * 120 Hz Mac down to about 90 fps.
+   */
+  overlayLayer() {
+    const { rec, key } = this.overlay, { width: W, height: H } = this.canvas;
+    const L = (this.overlayCanvas ||= { canvas: document.createElement('canvas'), key: null });
+    const full = `${key}|${W}x${H}`;
+    if (L.key !== full) {
+      const c = L.canvas;
+      if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+      const g = c.getContext('2d');
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.clearRect(0, 0, W, H);
+      g.imageSmoothingEnabled = true;
+      g.imageSmoothingQuality = 'high';
+      rec.replay(g);
+      L.key = full;
+    }
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(L.canvas, 0, 0);
+    ctx.restore();
   }
 
   /**
@@ -2526,7 +2599,9 @@ export class Renderer {
         case 'help': this.help(game); break;
         case 'options': this.options(game); break;
         case 'cameraOptions': this.options(game, 'cameraOptions'); break;
-        case 'pauseCamera': this.pauseOptions(game, 'pauseCamera'); break;
+        case 'pauseCamera': case 'paused': case 'pauseOptions': case 'sandboxTweaks':
+          if (this.overlay) this.overlayLayer(); else this.overlayScreen(game, game.screen);
+          break;
         case 'padMap': this.padMap(game); break;
         case 'garage': this.garage(game, v); break;
         case 'classicSelect': this.classicSelect(game); break;
@@ -2535,9 +2610,6 @@ export class Renderer {
         case 'sandboxStats': this.stats(game, 'sandboxStats'); break;
         case 'stageEditor': this.stageEditor(game); break;
         case 'stageLoad': this.stageLoad(game); break;
-        case 'sandboxTweaks': this.overlayDim(0.55); this.sandboxScreen(game, 'sandboxTweaks'); break;
-        case 'paused': this.paused(game); break;
-        case 'pauseOptions': this.pauseOptions(game); break;
         case 'gameOver': this.gameOver(game); break;
       }
       // Sound is on but the browser hasn't let it start (a controller press doesn't count as

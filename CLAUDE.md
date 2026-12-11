@@ -43,7 +43,7 @@ npm dependencies. Keep it that way unless there's a strong reason to change.
   drawing cheap where a canvas isn't on the graphics card: no clip per strut, and big rounded boxes
   are drawn once and copied (`Renderer.boxImage`); the game-over box, buttons and all, is drawn on a
   canvas of its own only when it changes (`Renderer.cachedLayer`): drawn every frame, its buttons
-  halved Chrome's frame rate on a 120 Hz Mac.
+  halved Chrome's frame rate on a 120 Hz Mac. The pause menus and Sandbox's Tweaks go through `src/record-ctx.js` (`RecordingContext`: drawn into a stand-in context, compared with the last frame, `Renderer.overlayLayer`), and while paused a frame where nothing changed isn't drawn at all (`Renderer.draw`, `stillKey`). Draw only unchanging images through it.
 - `src/sound-events.js` (no DOM) turns game state into sound cues; `src/audio.js` synthesises them
   with Web Audio (sound is on/off, off by default). `sounds.html` plays every sound. The
   only sound files are the recorded clips in `assets/audio/` (`SAMPLES` in audio.js: the bird hit).
