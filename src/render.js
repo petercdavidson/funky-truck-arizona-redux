@@ -2324,6 +2324,37 @@ export class Renderer {
     }
   }
 
+  /**
+   * Draw with `draw` (through this.ctx, in stage coordinates) everything inside `rect` ([x, y, w,
+   * h], stage px), on a canvas of its own kept under `name`: drawn again only when `key` or the
+   * view's scale changes, and copied in every frame. (`draw` must stay inside `rect`, give or
+   * take a few px.)
+   */
+  cachedLayer(name, [x, y, w, h], key, draw) {
+    const ctx = this.ctx, M = ctx.getTransform();
+    if (M.b || M.c || !(M.a > 0)) { draw(); return; }
+    const pad = Math.ceil(4 * M.a);
+    const X = Math.round(M.e + x * M.a) - pad, Y = Math.round(M.f + y * M.d) - pad;
+    const W = Math.ceil(w * M.a) + 2 * pad, H = Math.ceil(h * M.d) + 2 * pad;
+    const full = `${key}|${M.a},${M.d},${(M.e - X) % 1},${(M.f - Y) % 1}`;
+    const L = ((this.layers ||= {})[name] ||= { canvas: document.createElement('canvas'), key: null });
+    if (L.key !== full) {
+      const c = L.canvas;
+      if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+      const g = c.getContext('2d');
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.clearRect(0, 0, W, H);
+      g.setTransform(M.a, 0, 0, M.d, M.e - X, M.f - Y);
+      this.ctx = g;
+      try { draw(); } finally { this.ctx = ctx; }
+      L.key = full;
+    }
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(L.canvas, X, Y);
+    ctx.restore();
+  }
+
   overlayDim(alpha) {
     this.ctx.fillStyle = `rgba(0,0,0,${alpha})`;
     this.ctx.save();
@@ -2365,6 +2396,20 @@ export class Renderer {
       }
     }
     const where = reachedLine(game);
+    const hint = this.touchMode ? '' : 'or press Space / Ctrl';
+    // The box and everything on it are drawn on a canvas of their own and copied in, drawn again
+    // only when something on it changes (the button under the pointer, say): drawn straight onto
+    // the game's canvas every frame, its buttons alone halved Chrome's frame rate on a big Mac
+    // screen (120 to about 65 fps).
+    const box = this.tall ? [20, 10, TALL_W - 40, 310] : [158, 112, 260, 232];
+    const shown = buttonsFor('gameOver', this.tall).filter((b) => showing(b, game))
+      .map((b) => [typeof b.label === 'function' ? b.label(game, this) : b.label, this.hover === b, b.disabled?.(game)]);
+    const key = JSON.stringify([title, where, lines, gapColor, hint, this.tall, shown, this.padHover]);
+    this.cachedLayer('gameOver', box, key, () => this.gameOverBox(title, where, lines, gapColor, game));
+  }
+
+  /** The game-over box's contents (gameOver() draws them through cachedLayer). */
+  gameOverBox(title, where, lines, gapColor, game) {
     const whereStyle = { weight: '700', color: 'rgba(255,255,255,0.85)' };
     const hint = this.touchMode ? '' : 'or press Space / Ctrl';
     const hintStyle = { size: 11, weight: '600', color: 'rgba(255,255,255,0.78)' };
