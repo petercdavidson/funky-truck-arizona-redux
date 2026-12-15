@@ -1,7 +1,8 @@
 # Funky Truck Arizona Redux (web)
 
 Browser monster-truck game hosted on Cloudflare (Workers static assets): https://funkytruck.petercdavidson.com
-(`wrangler.jsonc`, deployed by `.github/workflows/deploy.yml` on every push to `main`). The old GitHub
+(`wrangler.jsonc`, deployed by `.github/workflows/deploy.yml` on every push to `main`; every push to
+`dev` goes to the preview, https://dev-funky-truck.petercdavidson.workers.dev). The old GitHub
 Pages address only forwards there (`old-site/`, published by hand with `.github/workflows/old-site.yml`).
 Repo: petercdavidson/funky-truck-arizona-redux (public). Plain ES modules + 2D canvas. No build step, no
 npm dependencies. Keep it that way unless there's a strong reason to change.
@@ -224,9 +225,9 @@ npm dependencies. Keep it that way unless there's a strong reason to change.
 
 - Use a branch and pull request per feature. CI runs the tests on PRs, and merging to `main`
   deploys.
-- When sharing a preview of `dev`, give the commit-pinned githack link
-  (`https://raw.githack.com/petercdavidson/funky-truck-arizona-redux/<short-sha>/index.html`): the branch
-  link is cached for a while after a push.
+- Every push to `dev` is tested and uploaded as a preview at https://dev-funky-truck.petercdavidson.workers.dev (the deploy
+  workflow; the live site is not changed). Share that link for `dev` builds, once the push's Action run
+  has finished; the commit after the version on the title screen says which build it is.
 - Bump `VERSION` in `src/version.js` and `version` in `package.json` (a test checks they match)
   with every push, so the version on the title screen tells you which build you have.
 - Before finishing: run `npm test`, check the change in a browser (desktop and phone sizes), and
