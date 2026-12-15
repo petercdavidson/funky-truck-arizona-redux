@@ -293,6 +293,12 @@ https://funkytruck.petercdavidson.com. Every push to `main` runs the tests and, 
 publishes the site (`.github/workflows/deploy.yml`). Only the game files (and `sounds.html`) are
 published, not `tests/` or `tools/`. Pull requests run the tests only.
 
+Every push to `dev` also runs the tests and, if they pass, uploads a preview to
+https://dev-funky-truck.petercdavidson.workers.dev, the same address every time, always the latest `dev` build. The live site
+is not changed (`wrangler versions upload --preview-alias dev`). The preview uses the same database
+binding, but the game only sends play results from the live address, so testing it adds nothing to
+the play stats.
+
 One-time setup: a Cloudflare API token made from the **Edit Cloudflare Workers** template (for this
 account and the petercdavidson.com zone), saved in the repository as the secret
 `CLOUDFLARE_API_TOKEN`. The first deploy also attaches the custom domain.
